@@ -285,6 +285,7 @@ async function handleDelete(request, env) {
   const account = await resolveSession(request, env);
   if (!account) return json({ error: "sign_in_required" }, 401);
   await env.DB.batch([
+    env.DB.prepare("DELETE FROM ledger_sync_grants WHERE user_id = ?").bind(account.oort_user_id),
     env.DB.prepare("DELETE FROM ledger_hosted_snapshots WHERE user_id = ?").bind(account.oort_user_id),
     env.DB.prepare("DELETE FROM ledger_paired_devices WHERE user_id = ?").bind(account.oort_user_id),
     env.DB.prepare("DELETE FROM ledger_device_pairings WHERE approved_user_id = ?").bind(account.oort_user_id),
