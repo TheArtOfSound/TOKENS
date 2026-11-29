@@ -1,0 +1,16 @@
+import { mkdirSync, readFileSync, writeFileSync, copyFileSync, existsSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import path from 'node:path';
+const name='ledger-'+process.platform+'-'+process.arch;
+const source=path.resolve('dist-portable',name),out=path.resolve('release-assets');
+const nodeLicense=[path.join(path.dirname(process.execPath),'LICENSE'),path.join(path.dirname(process.execPath),'..','LICENSE')].find(existsSync);
+if(!nodeLicense)throw new Error('Node runtime license missing');
+copyFileSync(nodeLicense,path.join(source,'NODE-LICENSE.txt'));
+mkdirSync(out,{recursive:true});
+const archive=name+(process.platform==='win32'?'.zip':'.tar.gz');
+const target=path.join(out,archive);
+execFileSync('tar',[process.platform==='win32'?'-acf':'-czf',target,'-C',path.dirname(source),name],{stdio:'inherit'});
+const hash=createHash('sha256').update(readFileSync(target)).digest('hex');
+writeFileSync(target+'.sha256',hash+'  '+archive+'\n');
+console.log(archive+' SHA256 '+hash);

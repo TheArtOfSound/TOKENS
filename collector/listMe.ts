@@ -74,8 +74,18 @@ function has(cmd: string, args: string[]): boolean {
   }
 }
 
-function gh(args: string[]): string {
-  return execFileSync('gh', args, { encoding: 'utf8' }).trim();
+function gh(args: string[], body?: Record<string, unknown>): string {
+  return execFileSync(process.env.GH_PATH || 'gh', args, {
+    encoding: 'utf8',
+    maxBuffer: 16 * 1024 * 1024,
+    ...(body ? { input: JSON.stringify(body) } : {}),
+  }).trim();
+}
+
+// Large snapshots and registries must travel over stdin, not process arguments
+// (Windows CreateProcess has a roughly 32K command-line limit).
+function putJson(endpoint: string, body: Record<string, unknown>): string {
+  return gh(['api', endpoint, '-X', 'PUT', '--input', '-'], body);
 }
 
 async function main(): Promise<void> {
@@ -196,9 +206,8 @@ async function enroll(handle: string, identity: Identity): Promise<void> {
     snapshotUrl: '',
   };
 
-  if (!has('gh', ['--version'])) {
-    printManual(entry);
-    return;
+  if (!has(process.env.GH_PATH || 'gh', ['--version'])) {
+    throw new Error('GitHub CLI unavailable. Your local record is intact; retry publishing after setup.');
   }
   let authed = false;
   try {
@@ -209,8 +218,7 @@ async function enroll(handle: string, identity: Identity): Promise<void> {
   }
   if (!authed) {
     console.log('GitHub CLI is installed but not signed in. Run `gh auth login`, then `npm run list-me` again.');
-    printManual(entry);
-    return;
+    throw new Error('GitHub authentication is required for the legacy publishing path.');
   }
 
   const dryRun = process.argv.includes('--dry-run');
@@ -240,14 +248,18 @@ async function enroll(handle: string, identity: Identity): Promise<void> {
     // Handle collision is a hard stop, not a rename. Silently suffixing someone
     // into `jane-dev-2` would hand them a URL they never agreed to, and the
     // consent record already pins the exact publicUrl they were shown.
-    if (members.some((m) => m.handle === entry.handle)) {
-      console.log(`\nThe handle @${entry.handle} is already taken in the directory.`);
-      console.log('Pick another by setting "handle" in profile/profile.json, then re-run `npm run list-me`.');
-      console.log('(Your consent is recorded; you will not be asked again.)');
+    const existing = members.find((m) => m.handle === entry.handle);
+    if (existing && existing.snapshotUrl === entry.snapshotUrl && !dryRun) {
+      console.log('Already listed: ' + SITE_ORIGIN + '/u/' + entry.handle);
       return;
     }
+    if (existing) {
+      console.log(`\nThe handle @${entry.handle} is already taken in the directory.`);
+      console.log('Pick another by setting "handle" in profile/profile.json, then re-run `npm run list-me`.');
+      throw new Error('Handle unavailable. Choose another handle and reconfirm publication.');
+    }
 
-    const branch = `ledger-join-${entry.handle}`;
+    const branch = `ledger-join-${entry.handle}-${Date.now()}`;
     const next = { ...registry, members: [...members, entry], updatedAt: new Date().toISOString() };
     const encoded = Buffer.from(`${JSON.stringify(next, null, 2)}\n`, 'utf8').toString('base64');
 
@@ -261,10 +273,13 @@ async function enroll(handle: string, identity: Identity): Promise<void> {
     }
 
     // Idempotent: gh exits non-zero if the fork exists, which is fine.
-    try {
-      gh(['repo', 'fork', UPSTREAM, '--clone=false', '--remote=false']);
-    } catch {
-      /* already forked */
+    if (login.toLowerCase() !== UPSTREAM.split('/')[0].toLowerCase()) {
+      try {
+        gh(['repo', 'fork', UPSTREAM, '--clone=false', '--remote=false']);
+      } catch {
+        // Verify an existing fork rather than treating every error as success.
+        gh(['api', `repos/${login}/${UPSTREAM.split('/')[1]}`, '--jq', '.id']);
+      }
     }
 
     // Branch in the fork, pointed at the upstream commit. Forks share an object
@@ -282,20 +297,12 @@ async function enroll(handle: string, identity: Identity): Promise<void> {
       console.log(`  (branch ${branch} already exists in your fork; updating it)`);
     }
 
-    gh([
-      'api',
-      `repos/${login}/${UPSTREAM.split('/')[1]}/contents/${REGISTRY_PATH}`,
-      '-X',
-      'PUT',
-      '-f',
-      `message=Add @${entry.handle} to the Ledger directory`,
-      '-f',
-      `content=${encoded}`,
-      '-f',
-      `branch=${branch}`,
-      '-f',
-      `sha=${file.sha}`,
-    ]);
+    putJson(`repos/${login}/${UPSTREAM.split('/')[1]}/contents/${REGISTRY_PATH}`, {
+      message: `Add @${entry.handle} to the Ledger directory`,
+      content: encoded,
+      branch,
+      sha: file.sha,
+    });
 
     const prUrl = gh([
       'pr',
@@ -323,7 +330,8 @@ async function enroll(handle: string, identity: Identity): Promise<void> {
     // Consent is already stored, so this is recoverable: re-running does not
     // re-ask. Say what broke rather than pretending it worked.
     console.log(`\nCould not open the pull request: ${error instanceof Error ? error.message : 'unknown'}`);
-    printManual(entry);
+    console.error('Publication is incomplete. Your consent and local record are saved. Re-run npm run list-me to retry.');
+    throw error;
   }
 }
 
@@ -371,27 +379,19 @@ function resolveSnapshotUrl(login: string, identity: Identity, dryRun: boolean):
     /* first publish */
   }
 
-  gh([
-    'api',
-    `repos/${login}/${SNAPSHOT_REPO}/contents/latest.json`,
-    '-X',
-    'PUT',
-    '-f',
-    'message=Publish signed Ledger snapshot',
-    '-f',
-    `content=${encoded}`,
-    ...(sha ? ['-f', `sha=${sha}`] : []),
-  ]);
+  putJson(`repos/${login}/${SNAPSHOT_REPO}/contents/latest.json`, {
+    message: 'Publish signed Ledger snapshot',
+    content: encoded,
+    ...(sha ? { sha } : {}),
+  });
 
-  return raw;
-}
-
-function printManual(entry: Record<string, unknown>): void {
-  console.log('\nYour consent is recorded. To finish joining, add this entry to the registry:');
-  console.log(JSON.stringify(entry, null, 2));
-  console.log(`\n  https://github.com/${UPSTREAM}/edit/main/public/data/profiles/index.json`);
-  console.log('\nPaste it into the "members" array and submit as a pull request.');
-  console.log('Re-running `npm run list-me` will not ask you again.');
+  const branch = gh(['api', `repos/${login}/${SNAPSHOT_REPO}`, '--jq', '.default_branch']);
+  if (!branch) throw new Error('Snapshot repository has no default branch.');
+  const uploaded = JSON.parse(gh(['api', `repos/${login}/${SNAPSHOT_REPO}/contents/latest.json`])) as { content?: string };
+  if (!uploaded.content || Buffer.from(uploaded.content, 'base64').toString('utf8') !== body) {
+    throw new Error('Published snapshot could not be read back and verified.');
+  }
+  return `https://raw.githubusercontent.com/${login}/${SNAPSHOT_REPO}/${encodeURIComponent(branch)}/latest.json`;
 }
 
 main().catch((error) => {

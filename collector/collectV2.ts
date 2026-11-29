@@ -287,6 +287,8 @@ function main(): void {
 
   // A source the user disabled is never invoked -- not read then filtered.
   // Skip ccusage only for providers the ledger already covers (event-level wins).
+  const ccusageBin = process.env.CCUSAGE_BIN || 'ccusage';
+  let ccusageMissing = false;
   const sources: RawSource[] = PROVIDERS.map(({ provider, args }) => {
     if (!isSourceEnabled(consent, provider)) {
       return { provider, json: null, failureWarning: `${provider} source disabled by consent; not read` };
@@ -294,9 +296,16 @@ function main(): void {
     if (ledgerProviders.has(provider)) {
       return { provider, json: null };
     }
+    if (ccusageMissing) return { provider, json: null };
     console.log(`Collect: running ccusage for ${provider}…`);
     const result = runCcusage(args);
-    if ('warning' in result) return { provider, json: null, failureWarning: result.warning };
+    if ('warning' in result) {
+      if (result.warning.includes('ENOENT')) {
+        ccusageMissing = true;
+        return { provider, json: null, failureWarning: `Optional ${ccusageBin} executable unavailable; fallback providers were not measured.` };
+      }
+      return { provider, json: null, failureWarning: result.warning };
+    }
     return { provider, json: result.json };
   });
 

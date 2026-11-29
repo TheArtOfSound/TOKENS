@@ -8,6 +8,10 @@ import {
   type LedgerAccount,
 } from '../lib/oortAccount';
 import { href } from '../lib/router';
+import { loadRegistry } from '../lib/registry';
+import { DevicePairing } from './DevicePairing';
+import { DeviceManager } from './DeviceManager';
+import { PublicRefreshPermission } from './PublicRefreshPermission';
 
 type State =
   | { kind: 'loading' }
@@ -30,6 +34,8 @@ export function Account() {
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [published, setPublished] = useState(false);
+  const [managed, setManaged] = useState(false);
+  const [withdrawing, setWithdrawing] = useState(false);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -50,15 +56,22 @@ export function Account() {
 
   useEffect(() => {
     if (state.kind !== 'ready') return;
-    fetch('/data/profiles/index.json', { cache: 'no-store' })
-      .then((response) => response.json())
-      .then((data: { members?: Array<{ handle?: string }> }) => {
-        setPublished(Boolean(data.members?.some((member) => member.handle === state.account.handle)));
-      })
-      .catch(() => setPublished(false));
+    let active = true;
+    loadRegistry().then(data => {
+      if (active) setPublished(data.members.some(member => member.handle === state.account.handle));
+    }).catch(() => { if (active) setPublished(false); });
+    fetch('/api/publish/v1/me', {credentials:'same-origin',cache:'no-store'})
+      .then(async response => response.ok ? response.json() : null)
+      .then(data => {if(active)setManaged(data?.published === true);})
+      .catch(() => {if(active)setManaged(false);});
+    return () => { active = false; };
   }, [state]);
 
-  const callbackUrl = useMemo(() => oortConnectUrl('/account'), []);
+  const pairingId = useMemo(() => {
+    const id = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('pair');
+    return id && /^[a-f0-9]{64}$/.test(id) ? id : null;
+  }, []);
+  const callbackUrl = useMemo(() => oortConnectUrl(pairingId ? '/account?pair=' + pairingId : '/account'), [pairingId]);
 
   if (state.kind === 'loading') {
     return <section className="account-page" aria-busy="true"><p className="muted">Checking your Ledger account…</p></section>;
@@ -100,6 +113,21 @@ export function Account() {
   }
 
   const account = state.account;
+  async function withdrawManaged() {
+    if (!window.confirm('Withdraw this hosted public profile? Third-party copies may remain.')) return;
+    setWithdrawing(true);
+    setNotice(null);
+    try {
+      const response = await fetch('/api/publish/v1/unpublish', {method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:'{}'});
+      const result = await response.json().catch(() => null);
+      if (!response.ok || result?.status !== 'unpublished') throw new Error('Withdrawal could not be confirmed.');
+      setManaged(false);
+      setPublished(false);
+      setNotice('Hosted profile withdrawn.');
+    } catch (err) {setNotice(err instanceof Error ? err.message : 'Withdrawal failed.');}
+    finally {setWithdrawing(false);}
+  }
+
   async function saveHandle(event: React.FormEvent) {
     event.preventDefault();
     setSaving(true);
@@ -132,6 +160,10 @@ export function Account() {
       </header>
 
       {notice ? <p className={notice.includes('updated') ? 'account-success' : 'join-error'} role="status">{notice}</p> : null}
+
+      {pairingId ? <DevicePairing pairingId={pairingId} /> : null}
+      <DeviceManager />
+      {managed ? <PublicRefreshPermission /> : null}
 
       <div className="account-status-line">
         <span className="account-status-dot" />
@@ -176,6 +208,7 @@ export function Account() {
         </aside>
       </div>
 
+      {managed ? <div className="account-boundary"><h2>Public activity record</h2><p>Ledger hosts your signed snapshot. Withdraw it whenever you choose.</p><button className="btn btn-ghost" type="button" disabled={withdrawing} onClick={() => void withdrawManaged()}>{withdrawing ? "Withdrawing…" : "Withdraw public profile"}</button></div> : null}
       <div className="account-boundary" role="note">
         <strong>Ownership boundary</strong>
         <p>{account.ownershipClaim}</p>
@@ -187,7 +220,7 @@ export function Account() {
           type="button"
           className="text-button text-button-danger"
           onClick={() => {
-            if (!window.confirm('Delete the Oort-to-Ledger account link? This does not remove public snapshots or git history.')) return;
+            if (!window.confirm('Delete the Oort-to-Ledger account link? Hosted records and device connections are removed; legacy GitHub snapshots and third-party copies may remain.')) return;
             void deleteLedgerAccount().then(() => setState({ kind: 'signed-out' }), (error: unknown) => setNotice(error instanceof Error ? error.message : 'Could not delete account.'));
           }}
         >

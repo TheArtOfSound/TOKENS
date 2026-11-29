@@ -1,0 +1,27 @@
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import assert from 'node:assert/strict';
+import { verifyHostedSnapshot } from '../edge/ledger-account/validate-snapshot.mjs';
+const root=mkdtempSync(path.join(tmpdir(),'ledger-collector-fixture-'));
+const packageRoot=path.resolve('dist-portable','ledger-'+process.platform+'-'+process.arch);
+const entry=path.join(packageRoot,'app','ledger.js');
+const runtime=path.join(packageRoot,'runtime',process.platform==='win32'?'node.exe':'node');
+try{
+  const logs=path.join(root,'synthetic-logs');
+  mkdirSync(logs,{recursive:true});mkdirSync(path.join(root,'profile'),{recursive:true});
+  writeFileSync(path.join(logs,'session.jsonl'),JSON.stringify({timestamp:new Date().toISOString(),sessionId:'fixture-session',message:{id:'fixture-call',model:'claude-sonnet-4',usage:{input_tokens:100,output_tokens:20,cache_read_input_tokens:30},content:'PRIVATE_FIXTURE_MUST_NOT_PUBLISH'}})+'\n');
+  const sources=Object.fromEntries(['claude','codex','kimi','gemini','grok','opencode','amp','droid','codebuff','hermes','pi','goose','kilo','copilot','qwen','openclaw','projectScan'].map(k=>[k,k==='claude']));
+  // Use the collector source inventory, then deny every
+  // source except the explicitly created synthetic Claude file.
+  const env={...process.env,LEDGER_BUNDLED:'1',LEDGER_CLI_ENTRY:entry,LEDGER_WORKSPACE:root,TOKENS_CACHE_DIR:path.join(root,'.tokens-cache'),TOKENS_CLAUDE_DIR:logs,TOKENS_CODEX_DIR:path.join(root,'empty'),TOKENS_GROK_DIR:path.join(root,'empty'),TOKENS_KIMI_DIR:path.join(root,'empty'),TOKENS_KEY_STORAGE:'file',TOKENS_SKIP_PROJECT_SCAN:'1',CCUSAGE_BIN:path.join(root,'not-installed')};
+  writeFileSync(path.join(root,'profile','profile.json'),JSON.stringify({displayName:'Synthetic Collector',handle:'synthetic-collector',headline:'AI activity record',workCategories:[],links:[]}));
+  writeFileSync(path.join(root,'profile','consent.json'),JSON.stringify({version:3,createdBy:'user',sources,fields:{totals:true,providers:true,daily:true,estimatedCost:true,models:true,qiraProjects:false,profileIdentity:true,profileActivity:true,profileWork:false},updatedAt:new Date().toISOString()}));
+  execFileSync(runtime,[entry,'collect'],{cwd:root,env,stdio:'inherit',timeout:120000});
+  const raw=readFileSync(path.join(root,'public','data','latest.json'),'utf8'),snapshot=JSON.parse(raw);
+  assert.equal(snapshot.measurement.exactTotalTokens,150);
+  assert.ok(!raw.includes('PRIVATE_FIXTURE_MUST_NOT_PUBLISH'));
+  assert.equal(await verifyHostedSnapshot(snapshot),true,'Edge must accept fresh collector-produced evidence');
+  console.log('Fresh collector-produced fixture accepted by hosted validation; raw content excluded.');
+}finally{rmSync(root,{recursive:true,force:true});}
