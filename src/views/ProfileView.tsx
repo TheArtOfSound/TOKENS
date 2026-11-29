@@ -400,26 +400,20 @@ function TelemetryPanel({ telemetry }: { telemetry: PublicUsageSnapshot['telemet
   );
 }
 
-function EvidenceExport({ handle }: { handle?: string }) {
+function EvidenceExport({ handle, snapshotUrl }: { handle?: string; snapshotUrl?: string }) {
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://ledger.imagineqira.com';
   const mdUrl = `${origin}${import.meta.env.BASE_URL}data/agent-evidence.md`;
-  const jsonUrl = `${origin}${import.meta.env.BASE_URL}data/latest.json`;
+  const jsonUrl = safeUrl(snapshotUrl?.startsWith('/') ? origin+snapshotUrl : snapshotUrl);
   return (
     <div className="evidence-export jcard jcard-pad" id="evidence-export">
       <div className="section-kicker"><span /> AI-EVALUABLE EXPORT</div>
       <h2 className="jcard-title">Evidence dossier for review</h2>
       <p className="jcard-sub">
-        A single Markdown file any AI or hiring evaluator can read — projects, practice,
-        activity, telemetry hierarchy, and claim boundaries. Same privacy boundary as the
-        signed JSON (no prompts, code, or paths).
+        Review the public record for this member. These files contain only published data; signature verification and claim limitations still apply.
       </p>
       <div className="evidence-export-actions">
-        <a className="btn btn-primary" href={mdUrl} target="_blank" rel="noopener noreferrer">
-          Open agent-evidence.md
-        </a>
-        <a className="btn btn-secondary" href={jsonUrl} target="_blank" rel="noopener noreferrer">
-          Open signed latest.json
-        </a>
+        {handle==='bryan'&&<a className="btn btn-secondary" href={mdUrl} target="_blank" rel="noopener noreferrer">Open published evidence dossier</a>}
+        {jsonUrl&&<a className="btn btn-secondary" href={jsonUrl.href} {...linkProps(jsonUrl)}>Open this member’s signed record</a>}
         {handle ? (
           <a className="btn btn-ghost" href={href({ name: 'member', handle })}>
             Profile URL
@@ -603,6 +597,7 @@ export function ProfileView({
   claimAuthority,
   durability,
   telemetry,
+  snapshotUrl,
 }: {
   profile: NonNullable<PublicUsageSnapshot['profile']>;
   daily: PublicUsageSnapshot['daily'];
@@ -612,16 +607,20 @@ export function ProfileView({
   claimAuthority?: PublicUsageSnapshot['claimAuthority'];
   durability?: PublicUsageSnapshot['durability'];
   telemetry?: PublicUsageSnapshot['telemetry'];
+  snapshotUrl?: string;
 }) {
   const { identity, activity, verification } = profile;
   const contact = identity.contact ?? null;
+  const hasWork=!!(profile.work?.artifacts?.length||profile.work?.outcomes?.length);
+  const [shareStatus,setShareStatus]=useState('');
+  async function share(){try{const url=window.location.origin+href({name:'member',handle:handle!});if(navigator.share){await navigator.share({title:identity.displayName+' · Ledger',url});}else{await navigator.clipboard.writeText(url);setShareStatus('Profile link copied.');}}catch{setShareStatus('Could not share automatically. Copy the address from your browser.');}}
   // Only a member's own declaration turns this on — never inferred from activity.
   const isOpenToWork =
     identity.openTo.length > 0 ||
     (profile.opportunity?.engagementTypes?.length ?? 0) > 0 ||
     Boolean(identity.availability);
   return (
-    <section className="profile" id="profile">
+    <section className="profile customer-profile" id="profile">
       {/* LinkedIn-style masthead: cover, overlapping avatar, identity, actions. */}
       <div className="jcard jprofile">
         <div className="jprofile-cover" aria-hidden="true" />
@@ -659,8 +658,9 @@ export function ProfileView({
                 {contact ? (
                   <ContactLink contact={contact} className="btn btn-primary" />
                 ) : null}
-                <a className="btn btn-secondary" href="#work">View work</a>
-                <a className="btn btn-ghost" href={href({ name: 'claims' })}>What this proves</a>
+                {hasWork&&<a className="btn btn-secondary" href="#work">View work</a>}
+                {handle&&<button type="button" className="btn btn-ghost" onClick={()=>void share()}>Share profile</button>}
+                <span role="status" className="muted">{shareStatus}</span>
               </div>
             </div>
           </div>
@@ -676,7 +676,7 @@ export function ProfileView({
           ) : null}
 
           {/* Claim-bounded evidence: prefer snapshot claimAuthority when present. */}
-          <div className="profile-verify">
+          <details className="profile-verify"><summary>Evidence and verification details</summary>
             {claimAuthority?.signals?.length ? (
               <EvidenceBadgeRow signals={claimAuthority.signals} onlyPresent max={8} />
             ) : (
@@ -691,7 +691,7 @@ export function ProfileView({
                 ) : null}
               </>
             )}
-          </div>
+          </details>
           <SignatureDisclaimer compact />
         </div>
       </div>
@@ -703,25 +703,19 @@ export function ProfileView({
         </div>
       ) : null}
 
-      <BadgeEmbed handle={handle} />
-
-      {/* Availability & engagement — a buyer sees terms without inferring cost from tokens. */}
-      <OpportunityPanel opportunity={profile.opportunity} openTo={identity.openTo} contact={contact} />
-
-      {/* Business value framing (cost of operating + value delivered) sits with practice. */}
-      <PracticePanel practice={profile.practice} />
-
-      {/* 2 + 3. Featured work and outcomes — what they built comes before telemetry. */}
       <WorkEvidenceSection work={profile.work} />
 
-      {/* Post-merge durability — evidence only, never a quality score. */}
-      <DurabilityPanel durability={durability} />
+      <OpportunityPanel opportunity={profile.opportunity} openTo={identity.openTo} contact={contact} />
 
-      {/* AI-evaluable dossier for reviewers / other agents. */}
-      <EvidenceExport handle={handle} />
-
-      {/* Hierarchical agent-operation telemetry (sanitized). */}
-      <TelemetryPanel telemetry={telemetry} />
+      <div className="customer-activity-summary jcard jcard-pad">
+        <h2>Activity at a glance</h2>
+        <div className="profile-stats customer-summary-stats">
+          <div><strong>{fullNumber(activity.activeDays)}</strong><span>Active days</span></div>
+          <div><strong>{activity.toolsUsed.length}</strong><span>AI tools used</span></div>
+          <div><strong>{activity.activeDaysLast30}</strong><span>Active days in last 30</span></div>
+        </div>
+        <ActivityDisclaimer compact />
+      </div>
 
       {/* 4. AI-tool experience. */}
       <div className="profile-cols">
@@ -736,7 +730,10 @@ export function ProfileView({
         </div>
       </div>
 
-      {/* 5. Detailed activity, last — and explicitly framed as not a score. */}
+      <details className="customer-profile-details jcard jcard-pad"><summary>Detailed activity and technical evidence</summary>
+      <PracticePanel practice={profile.practice} />
+      <DurabilityPanel durability={durability} />
+      <TelemetryPanel telemetry={telemetry} />
       <div className="profile-telemetry">
         <div className="section-kicker"><span /> ACTIVITY &amp; EFFICIENCY DETAILS</div>
         <ActivityDisclaimer compact />
@@ -753,6 +750,9 @@ export function ProfileView({
         <ActivityHeatmap daily={daily} referenceDate={activity.referenceDate} />
         <p className="profile-note">{profile.note}</p>
       </div>
+      <EvidenceExport handle={handle} snapshotUrl={snapshotUrl} />
+      {handle==='bryan'&&<BadgeEmbed handle={handle} />}
+      </details>
     </section>
   );
 }
