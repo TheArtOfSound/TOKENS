@@ -35,7 +35,9 @@
     "unlist": "tsx collector/unlist.ts",
     "build:cli": "node scripts/build-cli.mjs",
     "prepublishOnly": "npm run build:cli",
-    "pair:device": "tsx collector/pairDevice.ts"
+    "pair:device": "tsx collector/pairDevice.ts",
+    "publish:managed": "tsx collector/publishManaged.ts",
+    "test:edge": "node --test edge/ledger-account/*.test.mjs"
   },
   "dependencies": {},
   "devDependencies": {
