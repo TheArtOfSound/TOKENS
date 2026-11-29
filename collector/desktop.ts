@@ -22,6 +22,10 @@ let mutation=false;
 let address='';
 let reviewedDigest='';
 let reviewedHandle='';
+let refreshTimer:ReturnType<typeof setInterval>|null=null;
+let refreshNextAt:number|null=null;
+let refreshScope='';
+const REFRESH_MS=30*60*1000;
 function read(file:string): any {try{return JSON.parse(readFileSync(file,'utf8'));}catch{return null;}}
 function save(file:string,value:unknown){
   mkdirSync(path.dirname(file),{recursive:true,mode:0o700});
@@ -48,7 +52,7 @@ function getState(){
       enabled: d.key!=='imported'&&config.createdBy==='user'&&config.sources[d.key]===true})),
     job, snapshot:valid?{tokens:s.totals?.totalTokens??0,days:s.profile?.activity?.activeDays??null,
       providers:Object.keys(s.providers??{}),generatedAt:s.generatedAt,digest:s.signature.payloadSha256}:null,
-    paired:existsSync(credentialFile)};
+    paired:existsSync(credentialFile), autoRefresh:!!refreshTimer,refreshNextAt};
 }
 function reply(res:ServerResponse,status:number,data:unknown){
   res.writeHead(status,{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'});
@@ -87,6 +91,39 @@ function measure(data:any){
   config.fields.qiraProjects=config.sources.projectScan;
   // This graphical workflow never activates the legacy publication route.
   saveConsentOrThrow(config);
+  stopRefresh();
+  launchCollection();
+}
+function approvedScope(){
+  const {config}=loadConsent();
+  const profile=read(profileFile);
+  if(config.createdBy!=='user'||!profile?.displayName||!profile?.handle||!Object.values(config.sources).some(v=>v===true))throw new Error('Approve measurement sources first.');
+  return JSON.stringify({profile, sources:config.sources, fields:config.fields});
+}
+function stopRefresh(){
+  if(refreshTimer)clearInterval(refreshTimer);
+  refreshTimer=null;refreshNextAt=null;refreshScope='';
+}
+function setRefresh(data:any){
+  if(data.enabled===false){stopRefresh();return {enabled:false};}
+  if(data.enabled!==true||data.consent!==true)throw new Error('Explicit automatic local refresh consent is required.');
+  if(job.state==='running')throw new Error('Wait for measurement to finish.');
+  const scope=approvedScope();
+  snapshot();
+  stopRefresh();
+  refreshScope=scope;
+  refreshNextAt=Date.now()+REFRESH_MS;
+  refreshTimer=setInterval(()=>{
+    refreshNextAt=Date.now()+REFRESH_MS;
+    if(mutation||job.state==='running'||reviewedDigest)return;
+    try{
+      if(approvedScope()!==refreshScope){stopRefresh();job={state:'idle',message:'Automatic refresh stopped because local settings changed.'};return;}
+      launchCollection();
+    }catch{stopRefresh();job={state:'error',message:'Automatic refresh stopped. Reapprove your local settings.'};}
+  },REFRESH_MS);
+  return {enabled:true};
+}
+function launchCollection(){
   reviewedDigest=''; reviewedHandle='';
   const entry=process.env.LEDGER_CLI_ENTRY;
   if(!entry||!path.isAbsolute(entry))throw new Error('Use the packaged Ledger application.');
@@ -102,7 +139,8 @@ async function startPair(){
   const {privateKeyPem}=loadOrCreateDeviceKey();
   const {base64:publicKey,keyId}=publicKeyFrom(privateKeyPem);
   let p=read(pendingFile);
-  if(!p||p.keyId!==keyId||p.expiresAt<=Date.now()){
+  const credential=read(credentialFile);
+  if(!p||p.keyId!==keyId||p.expiresAt<=Date.now()||credential?.secret===p.secret){
     const secret=random();
     const statement={keyId,nonce:random(),publicKey,secretHash:sha(secret),scope:'ledger_device_pair_v1'};
     const r=await remote('device-pair/start','POST',{...statement,proof:signStatement(statement,privateKeyPem)});
@@ -158,13 +196,14 @@ const server=createServer(async(req,res)=>{
   mutation=true;
   try{
     const data=await body(req);
-    if(job.state==='running' && route!=='/api/quit')throw new Error('Wait for local measurement to finish.');
+    if(job.state==='running' && route!=='/api/quit' && route!=='/api/refresh')throw new Error('Wait for local measurement to finish.');
     if(route==='/api/measure'){measure(data);reply(res,200,{ok:true});}
+    else if(route==='/api/refresh'){reply(res,200,setRefresh(data));}
     else if(route==='/api/pair/start'){reply(res,200,await startPair());}
     else if(route==='/api/pair/claim'){reply(res,200,await claimPair());}
     else if(route==='/api/review'){reply(res,200,await review());}
     else if(route==='/api/publish'){reply(res,200,await publish(data));}
-    else if(route==='/api/quit'){if(job.state==='running')throw new Error('Measurement is running.');reply(res,200,{ok:true});server.close();}
+    else if(route==='/api/quit'){if(job.state==='running')throw new Error('Measurement is running.');stopRefresh();reply(res,200,{ok:true});server.close();}
     else reply(res,404,{error:'Unknown action.'});
   }catch(e){reply(res,400,{error:e instanceof Error?e.message:'Operation failed.'});}
   finally{mutation=false;}
