@@ -1,4 +1,4 @@
-import { verifyHostedSnapshot } from './validate-snapshot.mjs';
+import { verifyHostedSnapshot, canonical } from './validate-snapshot.mjs';
 const ORIGIN='https://ledger.imagineqira.com';
 const LIMIT=512*1024;
 const enc=new TextEncoder();
@@ -26,6 +26,16 @@ async function auth(req,env,resolveSession){
   if(req.method!=='GET'&&req.headers.get('origin')!==ORIGIN)return null;
   const a=await resolveSession(req,env);
   return a?{user:a.oort_user_id,handle:a.handle,keyId:null,tokenHash:null}:null;
+}
+// The user approves subsequent measurements, not changes to identity, work,
+ // project details, source selection, or publication fields. Fail closed on expansion.
+export async function scopeDigest(s){
+  const {activity,efficiency,...profile}=s.profile||{};
+  return sha(canonical({topLevel:Object.keys(s).sort(),privacy:s.privacy,
+    profile,activityFields:Object.keys(activity||{}).sort(),efficiencyFields:Object.keys(efficiency||{}).sort(),
+    providers:Object.keys(s.providers||{}).sort(),dailyProviders:[...new Set((s.daily||[]).map(d=>d.provider))].sort(),
+    qiraProjects:s.qiraProjects||[],imported:s.imported||null,durability:s.durability||null,
+    schemaVersion:s.verification?.schemaVersion,collectorVersion:s.collectorVersion,source:s.source}));
 }
 function member(row){
   const s=JSON.parse(row.snapshot_json),i=s.profile?.identity||{};
@@ -62,11 +72,42 @@ export async function handlePublication(req,env,resolveSession){
   if(!actor)return fail('UNAUTHORIZED','Sign in or pair your device first.',401);
   if(p==='/api/publish/v1/me'&&method==='GET'){
     const row=await env.DB.prepare('SELECT handle,digest,published_at FROM ledger_hosted_snapshots WHERE user_id=? AND handle=?').bind(actor.user,actor.handle).first();
-    return json({handle:actor.handle,published:!!row,payloadSha256:row?.digest||null,profileUrl:row?ORIGIN+'/u/'+row.handle:null});
+    const grant=row?await env.DB.prepare('SELECT key_id,granted_at FROM ledger_sync_grants WHERE user_id=? AND handle=?').bind(actor.user,actor.handle).first():null;
+    return json({handle:actor.handle,published:!!row,payloadSha256:row?.digest||null,profileUrl:row?ORIGIN+'/u/'+row.handle:null,autoSync:!!grant&&(!actor.keyId||grant.key_id===actor.keyId)});
+  }
+  if(p==='/api/publish/v1/sync-consent'&&method==='POST'){
+    if(actor.keyId)return fail('BROWSER_REQUIRED','Change public refresh permission in your account.',403);
+    const data=await readBody(req);
+    if(data?.enabled===false){
+      await env.DB.prepare('DELETE FROM ledger_sync_grants WHERE user_id=?').bind(actor.user).run();
+      return json({autoSync:false});
+    }
+    if(data?.enabled!==true||data.consent!==true)return fail('CONSENT_REQUIRED','Explicit automatic public refresh consent is required.');
+    const row=await env.DB.prepare('SELECT * FROM ledger_hosted_snapshots WHERE user_id=? AND handle=?').bind(actor.user,actor.handle).first();
+    if(!row||row.digest!==data.payloadSha256)return fail('REVIEW_REQUIRED','Reload your current public profile before granting refresh permission.',409);
+    const scope=await scopeDigest(JSON.parse(row.snapshot_json));
+    const result=await env.DB.prepare('INSERT INTO ledger_sync_grants (user_id,handle,key_id,scope_digest,granted_at) SELECT s.user_id,s.handle,s.key_id,?,? FROM ledger_hosted_snapshots s JOIN ledger_accounts a ON a.oort_user_id=s.user_id AND a.handle=s.handle JOIN ledger_paired_devices d ON d.key_id=s.key_id AND d.user_id=s.user_id WHERE s.user_id=? AND s.handle=? AND s.digest=? AND d.expires_at>? ON CONFLICT(user_id) DO UPDATE SET handle=excluded.handle,key_id=excluded.key_id,scope_digest=excluded.scope_digest,granted_at=excluded.granted_at')
+      .bind(scope,Date.now(),actor.user,actor.handle,row.digest,Date.now()).run();
+    if(result.meta.changes!==1)return fail('DEVICE_REQUIRED','Connect the current signing device first.',409);
+    return json({autoSync:true});
+  }
+  if(p==='/api/publish/v1/sync'&&method==='POST'){
+    if(!actor.keyId)return fail('DEVICE_REQUIRED','A paired collector is required.',403);
+    const data=await readBody(req),s=data?.snapshot;
+    if(!s||enc.encode(JSON.stringify(s)).length>LIMIT||!await verifyHostedSnapshot(s))return fail('INVALID_SNAPSHOT','A valid sanitized signed record is required.');
+    if(s.signature.keyId!==actor.keyId)return fail('KEY_MISMATCH','Different signing device.',403);
+    const scope=await scopeDigest(s),now=Date.now();
+    const result=await env.DB.prepare('UPDATE ledger_hosted_snapshots SET snapshot_json=?,digest=?,generated_at=?,published_at=? WHERE user_id=? AND handle=? AND key_id=? AND generated_at<? AND EXISTS (SELECT 1 FROM ledger_sync_grants g WHERE g.user_id=ledger_hosted_snapshots.user_id AND g.handle=ledger_hosted_snapshots.handle AND g.key_id=ledger_hosted_snapshots.key_id AND g.scope_digest=?) AND EXISTS (SELECT 1 FROM ledger_paired_devices d JOIN ledger_accounts a ON a.oort_user_id=d.user_id WHERE d.key_id=ledger_hosted_snapshots.key_id AND d.user_id=ledger_hosted_snapshots.user_id AND d.token_hash=? AND d.public_key=? AND d.expires_at>? AND a.handle=ledger_hosted_snapshots.handle)')
+      .bind(JSON.stringify(s),s.signature.payloadSha256,Date.parse(s.generatedAt),now,actor.user,actor.handle,actor.keyId,Date.parse(s.generatedAt),scope,actor.tokenHash,s.signature.publicKey,now).run();
+    if(result.meta.changes!==1)return fail('SYNC_PAUSED','Refresh permission is missing, the record is unchanged, or its approved scope changed. Review the new record manually.',409);
+    return json({status:'synced',payloadSha256:s.signature.payloadSha256,profileUrl:ORIGIN+'/u/'+actor.handle});
   }
   if(p==='/api/publish/v1/unpublish'&&method==='POST'){
     if(actor.keyId)return fail('BROWSER_REQUIRED','Use your account page to withdraw a public record.',403);
-    await env.DB.prepare('DELETE FROM ledger_hosted_snapshots WHERE user_id=?').bind(actor.user).run();
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM ledger_sync_grants WHERE user_id=?').bind(actor.user),
+      env.DB.prepare('DELETE FROM ledger_hosted_snapshots WHERE user_id=?').bind(actor.user)
+    ]);
     return json({status:'unpublished'});
   }
   if(p!=='/api/publish/v1/publish'||method!=='POST')return fail('NOT_FOUND','Unknown endpoint.',404);
@@ -82,9 +123,10 @@ export async function handlePublication(req,env,resolveSession){
   if(await isReserved(actor.handle))return fail('LEGACY_HANDLE','This handle belongs to a legacy registry entry; migration is required.',409);
   const now=Date.now(),generated=Date.parse(s.generatedAt);
   // Recheck ownership/key in the atomic write to avoid account/delete races.
-  const result=await env.DB.prepare(
+  const write=env.DB.prepare(
     'INSERT INTO ledger_hosted_snapshots (user_id,handle,key_id,snapshot_json,digest,generated_at,published_at,consent_version) SELECT a.oort_user_id,a.handle,d.key_id,?,?,?,?,? FROM ledger_accounts a JOIN ledger_paired_devices d ON d.user_id=a.oort_user_id WHERE a.oort_user_id=? AND a.handle=? AND d.key_id=? AND d.public_key=? AND d.expires_at>? AND (? IS NULL OR d.token_hash=?) ON CONFLICT(user_id) DO UPDATE SET handle=excluded.handle,key_id=excluded.key_id,snapshot_json=excluded.snapshot_json,digest=excluded.digest,generated_at=excluded.generated_at,published_at=excluded.published_at,consent_version=excluded.consent_version WHERE excluded.generated_at>ledger_hosted_snapshots.generated_at OR excluded.digest=ledger_hosted_snapshots.digest'
-  ).bind(JSON.stringify(s),s.signature.payloadSha256,generated,now,data.consentVersion,actor.user,actor.handle,s.signature.keyId,s.signature.publicKey,now,actor.tokenHash,actor.tokenHash).run();
+  ).bind(JSON.stringify(s),s.signature.payloadSha256,generated,now,data.consentVersion,actor.user,actor.handle,s.signature.keyId,s.signature.publicKey,now,actor.tokenHash,actor.tokenHash);
+  const [result]=await env.DB.batch([write,env.DB.prepare('DELETE FROM ledger_sync_grants WHERE user_id=?').bind(actor.user)]);
   if(result.meta.changes!==1)return fail('STALE_OR_UNAUTHORIZED','Record is older than the public snapshot or device access changed.',409);
   return json({status:'published',handle:actor.handle,profileUrl:ORIGIN+'/u/'+actor.handle,snapshotUrl:ORIGIN+'/api/publish/v1/snapshots/'+actor.handle,payloadSha256:s.signature.payloadSha256,publishedAt:new Date(now).toISOString()});
 }
