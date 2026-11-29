@@ -115,8 +115,8 @@ export async function loadStaticRegistry(signal?: AbortSignal): Promise<Registry
 
 /**
  * Merge static registry (git-backed) with the Ledger publication service directory.
- * Hosted (API) entries win on handle collision so one-click publish updates the UI
- * without waiting for a registry PR. Existing static URLs keep working as fallback.
+ * Preserve existing static member identity on collisions until explicit migration.
+ * Managed entries are added without requiring a registry pull request.
  */
 export async function loadRegistry(signal?: AbortSignal): Promise<Registry> {
   const staticReg = await loadStaticRegistry(signal);
@@ -137,7 +137,7 @@ export async function loadRegistry(signal?: AbortSignal): Promise<Registry> {
 
   const byHandle = new Map<string, RegistryMember>();
   for (const m of staticReg.members) byHandle.set(m.handle, m);
-  for (const m of hostedMembers) byHandle.set(m.handle, m); // hosted wins
+  for (const m of hostedMembers) if (!byHandle.has(m.handle)) byHandle.set(m.handle, m);
 
   return {
     updatedAt: new Date().toISOString(),
