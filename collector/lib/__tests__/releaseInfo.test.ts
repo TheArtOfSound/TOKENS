@@ -12,7 +12,7 @@ describe('desktop release selection',()=>{
   it('rejects drafts, missing checksums, external links and different architectures',()=>{
     const broken=release(10);broken.assets.pop();
     const external=release(11);external.assets[0].browser_download_url='https://example.invalid/setup.exe';
-    expect(selectUpdate([broken,external,{...release(12),draft:true},release(13,'ledger-win32-arm64-setup.exe'),release(6)],'win32','x64')).toMatchObject({status:'current'});
+    expect(selectUpdate([broken,external,{...release(12),draft:true},release(13,'ledger-win32-arm64-setup.exe'),release(7)],'win32','x64')).toMatchObject({status:'current'});
   });
   it('rejects arbitrary tag schemes and handles unsupported platforms',()=>{
     expect(parseBeta('v0.2.0-portable.6/evil')).toBeNull();
