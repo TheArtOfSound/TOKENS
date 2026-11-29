@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Ledger
+Comment=Measure and review your AI activity privately
+Exec=/opt/ledger/ledger
+Icon=ledger
+Terminal=false
+Categories=Utility;
+StartupNotify=false
