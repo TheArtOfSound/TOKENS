@@ -41,22 +41,31 @@ const JS = `
 const token=location.hash.slice(1)||sessionStorage.getItem('ledger-local-session')||'';
 if(/^[a-f0-9]{64}$/.test(token)){sessionStorage.setItem('ledger-local-session',token);history.replaceState(null,'',location.pathname);}
 const el=id=>document.getElementById(id);
-let reviewed=null, timer=null, initialized=false;
+let reviewed=null,timer=null,initialized=false,currentPage=null,lastState=null,pending=new Set(),goToOverview=false,polling=false;
+function showPage(page){if(!['overview','setup','sharing','settings'].includes(page))return;currentPage=page;document.querySelectorAll('[data-screen]').forEach(s=>s.hidden=s.dataset.screen!==page);document.querySelectorAll('nav [data-page]').forEach(b=>{if(b.dataset.page===page)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});}
+document.querySelectorAll('[data-page]').forEach(b=>b.addEventListener('click',()=>showPage(b.dataset.page)));
 async function api(route,data){
   const r=await fetch('/api/'+route,{method:data===undefined?'GET':'POST',headers:{authorization:'Bearer '+token,...(data===undefined?{}:{'content-type':'application/json'})},...(data===undefined?{}:{body:JSON.stringify(data)})});
   const j=await r.json();if(!r.ok)throw new Error(j.error||'Operation failed.');return j;
 }
 function showError(err){el('error').textContent=err.message||String(err);}
 function text(id,value){el(id).textContent=value;}
-function bind(id,fn){el(id).addEventListener('click',async()=>{el('error').textContent='';el(id).disabled=true;try{await fn();}catch(e){showError(e);}finally{el(id).disabled=false;}});}
+function bind(id,fn){el(id).addEventListener('click',async()=>{if(pending.has(id))return;el('error').textContent='';pending.add(id);el(id).disabled=true;try{await fn();}catch(e){showError(e);}finally{pending.delete(id);el(id).disabled=false;if(lastState)paintButtons(lastState);}});}
+function paintButtons(s){const busy=s.job.state==='running';for(const id of ['measure','measure-again','review','publish','pair','claim','enable-refresh','enable-background','enable-sync','quit'])el(id).disabled=busy||pending.has(id);for(const id of ['stop-refresh','stop-background','stop-sync','check-update'])el(id).disabled=pending.has(id);}
 function populate(s){
+  lastState=s;
+  el('loading').hidden=true;el('navigation').hidden=false;
+  if(!currentPage)showPage(s.snapshot||s.canRefresh?'overview':'setup');
+  if(goToOverview&&s.job.state==='ready'&&s.snapshot){goToOverview=false;showPage('overview');}
+  if(s.job.state==='error')goToOverview=false;
+  if(reviewed&&reviewed.digest!==s.snapshot?.digest){reviewed=null;el('review-info').hidden=true;el('publish-consent').checked=false;text('publication','Your record changed. Review the new record before publishing.');}
   if(!initialized){
-    el('name').value=s.profile.displayName;el('handle').value=s.profile.handle;
-    let detected=0; const fresh=!s.profile.handle;
+    el('name').value=s.profile.displayName;el('handle').value=s.profile.handle;customHandle=!!s.profile.handle;
+    let detected=0; const fresh=!s.canRefresh;
     for(const source of [...s.sources].sort((a,b)=>Number(b.detected)-Number(a.detected))){
       if(source.detected)detected++;
       const item=document.createElement('div');item.className='source';
-      const label=document.createElement('label'),check=document.createElement('input');check.type='checkbox';check.value=source.key;check.checked=source.enabled||(fresh&&source.detected);check.className='source-check';
+      const label=document.createElement('label'),check=document.createElement('input');check.type='checkbox';check.value=source.key;check.checked=source.enabled||(fresh&&source.detected&&source.key!=='projectScan');check.className='source-check';
       const title=document.createElement('span');title.textContent=source.name;
       const mark=document.createElement('small');mark.textContent=source.detected?'Detected':'Optional';label.append(check,title,mark);
       const details=document.createElement('details'),summary=document.createElement('summary');summary.textContent='What Ledger reads';const p=document.createElement('p');p.textContent=source.reads+' | Extracts: '+source.extracts.join(', ')+' | Discards: '+source.discards.join(', ')+' | Network: '+source.network;
@@ -66,12 +75,15 @@ function populate(s){
     if(!detected&&!s.sources.some(x=>x.enabled))el('extra-sources').open=true;
     initialized=true;
   }
-  text('status',s.job.message);el('measure').disabled=s.job.state==='running';
-  el('measure-again').hidden=!s.canRefresh;el('measure-again').disabled=s.job.state==='running';
+  text('status',s.job.message);paintButtons(s);
+  el('measure-again').hidden=!s.canRefresh;
+  text('setup-title',s.canRefresh?'Manage your sources.':'Choose your AI tools.');
   text('release-label',s.release+' · '+s.platform+' '+s.architecture);
   text('diagnostics',JSON.stringify({release:s.release,platform:s.platform,architecture:s.architecture,...s.diagnostics,measurement:s.job.code||s.job.state,background:s.background.enabled?'authorized':'off'},null,2));
-  el('activity').hidden=!s.snapshot;el('connect').hidden=!s.snapshot;el('public').hidden=!s.snapshot||!s.paired;
-  if(s.snapshot){text('tokens',Number(s.snapshot.tokens).toLocaleString());text('days',s.snapshot.days??'—');text('providers',s.snapshot.providers.join(' · ')||'No sources reported');text('measured',(s.job.state==='error'?'Previous record · ':s.job.state==='running'?'Previous record while measuring · ':'Measured ')+new Date(s.snapshot.generatedAt).toLocaleString());}
+  el('activity').hidden=!s.snapshot;el('empty-activity').hidden=!!s.snapshot;el('share-unavailable').hidden=!!s.snapshot;el('connect').hidden=!s.snapshot;el('public').hidden=!s.snapshot||!s.paired;el('session-refresh').hidden=!s.snapshot&&!s.autoRefresh;
+  text('overview-background',s.background.enabled?'Background measurement is authorized.':s.background.configured?'Background measurement needs your attention.':'Background measurement is off.');
+  if(s.snapshot){text('tokens',Number(s.snapshot.tokens).toLocaleString());text('days',s.snapshot.days??'—');text('tool-count',s.snapshot.providers.length);text('providers',s.snapshot.providers.join(' · ')||'No sources reported');text('measured',(s.job.state==='error'?'Previous record · ':s.job.state==='running'?'Previous record while measuring · ':'Measured ')+new Date(s.snapshot.generatedAt).toLocaleString());}
+  if(!s.snapshot)text('measured','No current signed record.');
   el('background').hidden=!s.snapshot&&!s.background.configured;
   el('enable-background').hidden=s.background.enabled||!s.snapshot;
   el('stop-background').hidden=!s.background.configured;
@@ -82,10 +94,10 @@ function populate(s){
   text('refresh-status',s.autoRefresh?'Local refresh enabled · next check '+new Date(s.refreshNextAt).toLocaleTimeString():'Automatic local refresh is off.');
   if(s.paired){el('pair').textContent='Reconnect device';text('pair-status','Device credential saved. Review your record to check account access.');}
 }
-async function refresh(){populate(await api('state'));}
+async function refresh(){if(polling)return;polling=true;try{populate(await api('state'));}finally{polling=false;}}
 let customHandle=false;el('handle').addEventListener('input',()=>{customHandle=true;});
 el('name').addEventListener('input',()=>{if(!customHandle)el('handle').value=el('name').value.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,39);});
-bind('measure',async()=>{reviewed=null;el('review-info').hidden=true;await api('measure',{name:el('name').value,handle:el('handle').value,sources:[...document.querySelectorAll('.source-check:checked')].map(x=>x.value),consent:el('allow').checked});await refresh();});
+bind('measure',async()=>{reviewed=null;el('review-info').hidden=true;await api('measure',{name:el('name').value,handle:el('handle').value,sources:[...document.querySelectorAll('.source-check:checked')].map(x=>x.value),consent:el('allow').checked});goToOverview=true;await refresh();});
 bind('measure-again',async()=>{reviewed=null;el('review-info').hidden=true;await api('measure-again',{});await refresh();});
 bind('check-update',async()=>{text('update-status','Checking public release metadata…');el('update-link').hidden=true;try{const r=await api('check-update',{});text('update-status',r.status==='available'?'Update available: '+r.latest:r.status==='current'?'No newer matching release found.':'No verified matching package found.');el('update-link').hidden=r.status==='current';}catch(e){text('update-status','Could not check for updates.');el('update-link').hidden=false;throw e;}});
 bind('enable-sync',async()=>{await api('public-refresh',{enabled:true,consent:el('sync-consent').checked});await refresh();});
@@ -96,8 +108,8 @@ bind('enable-refresh',async()=>{await api('refresh',{enabled:true,consent:el('re
 bind('stop-refresh',async()=>{await api('refresh',{enabled:false});el('refresh-consent').checked=false;await refresh();});
 bind('pair',async()=>{const p=await api('pair/start',{});el('key').textContent=p.keyId;el('pair-link').href=p.url;el('pair-info').hidden=false;});
 bind('claim',async()=>{const p=await api('pair/claim',{});text('pair-status',p.status==='paired'?'Device connected.':'Approval pending.');await refresh();});
-bind('review',async()=>{reviewed=await api('review',{});text('public-handle','Public handle: @'+reviewed.handle);text('payload',JSON.stringify(reviewed.snapshot,null,2));el('publish-consent').checked=false;el('review-info').hidden=false;});
+bind('review',async()=>{reviewed=await api('review',{});text('public-handle','Public handle: @'+reviewed.handle);const s=reviewed.snapshot;const fields=Array.isArray(s.privacy?.fieldsPublished)?s.privacy.fieldsPublished.join(', '):'See exact record';text('review-summary','Name: '+(s.profile?.identity?.displayName||'Not included')+'\\nTools: '+Object.keys(s.providers||{}).join(', ')+'\\nReported tokens: '+Number(s.totals?.totalTokens||0).toLocaleString()+'\\nPublished fields: '+fields);text('payload',JSON.stringify(reviewed.snapshot,null,2));el('publish-consent').checked=false;el('review-info').hidden=false;});
 bind('publish',async()=>{if(!reviewed||!el('publish-consent').checked)throw new Error('Review and explicitly approve the snapshot.');const r=await api('publish',{handle:reviewed.handle,digest:reviewed.digest,consent:true});text('publication','Published and verified.');el('profile-link').href=r.url;el('profile-link').hidden=false;el('review-info').hidden=true;reviewed=null;});
-bind('quit',async()=>{await api('quit',{});clearInterval(timer);sessionStorage.removeItem('ledger-local-session');document.querySelector('main').textContent='Ledger session closed. Your records remain on this device. Any separately authorized background measurement continues until you disable it.';});
+bind('quit',async()=>{await api('quit',{});clearInterval(timer);sessionStorage.removeItem('ledger-local-session');el('quit').hidden=true;document.querySelector('main').textContent='Ledger session closed. Your records remain on this device. Any separately authorized background measurement continues until you disable it.';});
 if(!/^[a-f0-9]{64}$/.test(token))showError(new Error('Open Ledger from its launcher to start a private session.'));else {refresh().catch(showError);timer=setInterval(()=>refresh().catch(()=>{}),2000);}
 `;
