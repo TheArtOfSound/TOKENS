@@ -1,12 +1,10 @@
-// Public release manifest verified after the release job succeeded.
-// Update this only after a new public tag and all corresponding checksum files
-// exist. Downloading does not require a live GitHub API call.
-export const DESKTOP_TAG='v0.2.0-portable.6';
+// Public manifest verified after release publication; do not pin unpublished tags.
+export const DESKTOP_TAG='v0.2.0-portable.7';
 export const DESKTOP_RELEASE='https://github.com/TheArtOfSound/TOKENS/releases';
 export const DESKTOP_ASSETS=[
   {
     "name": "ledger-darwin-arm64.dmg",
-    "size": 43548086
+    "size": 43557142
   },
   {
     "name": "ledger-darwin-arm64.dmg.sha256",
@@ -14,7 +12,7 @@ export const DESKTOP_ASSETS=[
   },
   {
     "name": "ledger-darwin-arm64.tar.gz",
-    "size": 39554478
+    "size": 39556758
   },
   {
     "name": "ledger-darwin-arm64.tar.gz.sha256",
@@ -22,7 +20,7 @@ export const DESKTOP_ASSETS=[
   },
   {
     "name": "ledger-darwin-x64.dmg",
-    "size": 44655594
+    "size": 44654342
   },
   {
     "name": "ledger-darwin-x64.dmg.sha256",
@@ -30,7 +28,7 @@ export const DESKTOP_ASSETS=[
   },
   {
     "name": "ledger-darwin-x64.tar.gz",
-    "size": 40374534
+    "size": 40376800
   },
   {
     "name": "ledger-darwin-x64.tar.gz.sha256",
@@ -38,7 +36,7 @@ export const DESKTOP_ASSETS=[
   },
   {
     "name": "ledger-linux-arm64.deb",
-    "size": 33099814
+    "size": 33101782
   },
   {
     "name": "ledger-linux-arm64.deb.sha256",
@@ -46,7 +44,7 @@ export const DESKTOP_ASSETS=[
   },
   {
     "name": "ledger-linux-arm64.tar.gz",
-    "size": 44628776
+    "size": 44632763
   },
   {
     "name": "ledger-linux-arm64.tar.gz.sha256",
@@ -54,7 +52,7 @@ export const DESKTOP_ASSETS=[
   },
   {
     "name": "ledger-linux-x64.deb",
-    "size": 33205232
+    "size": 33175906
   },
   {
     "name": "ledger-linux-x64.deb.sha256",
@@ -62,7 +60,7 @@ export const DESKTOP_ASSETS=[
   },
   {
     "name": "ledger-linux-x64.tar.gz",
-    "size": 44948287
+    "size": 44942919
   },
   {
     "name": "ledger-linux-x64.tar.gz.sha256",
@@ -70,7 +68,7 @@ export const DESKTOP_ASSETS=[
   },
   {
     "name": "ledger-win32-arm64-setup.exe",
-    "size": 22317760
+    "size": 22317503
   },
   {
     "name": "ledger-win32-arm64-setup.exe.sha256",
@@ -78,7 +76,7 @@ export const DESKTOP_ASSETS=[
   },
   {
     "name": "ledger-win32-arm64.zip",
-    "size": 31107024
+    "size": 31108794
   },
   {
     "name": "ledger-win32-arm64.zip.sha256",
@@ -86,7 +84,7 @@ export const DESKTOP_ASSETS=[
   },
   {
     "name": "ledger-win32-x64-setup.exe",
-    "size": 25047398
+    "size": 25047442
   },
   {
     "name": "ledger-win32-x64-setup.exe.sha256",
@@ -94,7 +92,7 @@ export const DESKTOP_ASSETS=[
   },
   {
     "name": "ledger-win32-x64.zip",
-    "size": 35208983
+    "size": 35210754
   },
   {
     "name": "ledger-win32-x64.zip.sha256",
