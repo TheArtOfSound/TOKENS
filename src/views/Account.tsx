@@ -10,6 +10,7 @@ import {
 import { href } from '../lib/router';
 import { loadRegistry } from '../lib/registry';
 import { DevicePairing } from './DevicePairing';
+import { DeviceManager } from './DeviceManager';
 
 type State =
   | { kind: 'loading' }
@@ -160,6 +161,7 @@ export function Account() {
       {notice ? <p className={notice.includes('updated') ? 'account-success' : 'join-error'} role="status">{notice}</p> : null}
 
       {pairingId ? <DevicePairing pairingId={pairingId} /> : null}
+      <DeviceManager />
 
       <div className="account-status-line">
         <span className="account-status-dot" />
