@@ -7,7 +7,7 @@ function release(n:number, name='ledger-win32-x64-setup.exe'){
 }
 describe('desktop release selection',()=>{
   it('chooses only matching complete immutable beta release',()=>{
-    expect(selectUpdate([release(5),release(9),release(7)],'win32','x64')).toMatchObject({status:'available',installed:RELEASE_TAG,latest:'v0.2.0-portable.9'});
+    expect(selectUpdate([release(5),release(9),release(8)],'win32','x64')).toMatchObject({status:'available',installed:RELEASE_TAG,latest:'v0.2.0-portable.9'});
   });
   it('rejects drafts, missing checksums, external links and different architectures',()=>{
     const broken=release(10);broken.assets.pop();

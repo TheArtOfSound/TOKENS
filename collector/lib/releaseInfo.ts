@@ -1,5 +1,5 @@
 // The distributed build and release workflow must agree on this immutable tag.
-export const RELEASE_TAG='v0.2.0-portable.7';
+export const RELEASE_TAG='v0.2.0-portable.8';
 const ROOT='https://github.com/TheArtOfSound/TOKENS/releases';
 const API='https://api.github.com/repos/TheArtOfSound/TOKENS/releases';
 export function parseBeta(tag:unknown):number|null{
