@@ -11,6 +11,7 @@ import { href } from '../lib/router';
 import { loadRegistry } from '../lib/registry';
 import { DevicePairing } from './DevicePairing';
 import { DeviceManager } from './DeviceManager';
+import { PublicRefreshPermission } from './PublicRefreshPermission';
 
 type State =
   | { kind: 'loading' }
@@ -162,6 +163,7 @@ export function Account() {
 
       {pairingId ? <DevicePairing pairingId={pairingId} /> : null}
       <DeviceManager />
+      {managed ? <PublicRefreshPermission /> : null}
 
       <div className="account-status-line">
         <span className="account-status-dot" />
