@@ -1,4 +1,4 @@
-import { createElement, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { createElement, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { compactNumber, currency, dateTime, fullNumber, percent } from './lib/format';
 import { MEASUREMENT_LABEL, PublicUsageSnapshot, QiraProjectScan, sampleSnapshot } from './lib/usage';
@@ -16,7 +16,7 @@ import { Claims } from './views/Claims';
 import { Privacy } from './views/Privacy';
 import { Terms } from './views/Terms';
 import { Account } from './views/Account';
-import { href, navigate, useRoute } from './lib/router';
+import { href, useRoute } from './lib/router';
 import { safeUrl, linkProps } from './lib/safeUrl';
 import { CAVEATS } from './lib/caveats';
 import { verifySnapshotInBrowser } from './lib/verify';
@@ -286,7 +286,7 @@ function ScannerPanel({ snapshot }: { snapshot: PublicUsageSnapshot }) {
 
 function HowItWorks() {
   return (
-    <section className="band how" id="how">
+    <section className="band how" id="technical-how">
       <div className="band-head">
         <div className="section-kicker"><span /> HOW IT WORKS</div>
         <h2>Three steps. Nothing leaves your machine you didn&apos;t choose.</h2>
@@ -430,7 +430,7 @@ function SiteFooter() {
       <div className="footer-inner">
         <div className="footer-brand">
           <div className="brand"><LedgerMark /> <span>LEDGER</span></div>
-          <p>A local-first evidence layer for AI-assisted work. Measured on your machine, signed on your device, verified in your browser.</p>
+          <p>Private AI activity records, with optional public profiles.</p>
         </div>
         <nav className="footer-cols" aria-label="Footer">
           <div>
@@ -438,6 +438,8 @@ function SiteFooter() {
             <a href={href({ name: 'directory' })}>People</a>
             <a href={href({ name: 'join' })}>Get Ledger</a>
             <a href={href({ name: 'verify' })}>Verification</a>
+            <a href={href({ name: 'employer' })}>For employers</a>
+            <a href={href({ name: 'compare' })}>Compare profiles</a>
           </div>
           <div>
             <h3>Open source</h3>
@@ -460,7 +462,7 @@ function SiteFooter() {
       </div>
       <div className="footer-legal">
         <span>© {new Date().getFullYear()} Qira LLC</span>
-        <span>No analytics. Account data is created only when you connect Oort.</span>
+        <span>No account needed for local measurement.</span>
         <span>{CAVEATS.volume}</span>
       </div>
     </footer>
@@ -470,9 +472,7 @@ function SiteFooter() {
 const NAV_LINKS: Array<{ route: Parameters<typeof href>[0]; label: string }> = [
   { route: { name: 'directory' }, label: 'People' },
   { route: { name: 'employer' }, label: 'For employers' },
-  { route: { name: 'verify' }, label: 'Verification' },
-  { route: { name: 'claims' }, label: 'Evidence' },
-  { route: { name: 'compare' }, label: 'Compare' },
+  { route: { name: 'verify' }, label: 'Trust & privacy' },
 ];
 
 function SiteHeader({ routeName }: { routeName: string }) {
@@ -506,14 +506,6 @@ function SiteHeader({ routeName }: { routeName: string }) {
     };
   }, [menuOpen]);
 
-  const runSearch = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const q = new FormData(event.currentTarget).get('q');
-    const query = typeof q === 'string' && q.trim() ? `?q=${encodeURIComponent(q.trim())}` : '';
-    setMenuOpen(false);
-    navigate(`${href({ name: 'directory' })}${query}`);
-  };
-
   const mobileMenu = (
     <>
       <button
@@ -538,10 +530,6 @@ function SiteHeader({ routeName }: { routeName: string }) {
             <span className="visually-hidden">Close menu</span>
           </button>
         </div>
-        <form className="mobile-search" role="search" onSubmit={runSearch}>
-          <label className="visually-hidden" htmlFor="mobile-search">Search people by name, skill, or tool</label>
-          <input id="mobile-search" name="q" type="search" placeholder="Search people, skills, or tools" autoComplete="off" />
-        </form>
         {NAV_LINKS.map(({ route, label }) => (
           <a
             key={route.name}
@@ -566,16 +554,9 @@ function SiteHeader({ routeName }: { routeName: string }) {
 
   return (
     <>
-    <header className={`topbar ${menuOpen ? 'is-menu-open' : ''}`}>
+    <header className={`topbar customer-topbar ${menuOpen ? 'is-menu-open' : ''}`}>
       <a className="brand" href={href({ name: 'home' })}><LedgerMark /> <span>LEDGER</span></a>
 
-      {/* Job sites put search in the header. Submitting jumps to the people
-          directory with the query applied. */}
-      <form className="topsearch" role="search" onSubmit={runSearch}>
-        <span className="topsearch-icon" aria-hidden="true">⌕</span>
-        <label className="visually-hidden" htmlFor="global-search">Search people by name, skill, or tool</label>
-        <input id="global-search" name="q" type="search" placeholder="Search people, skills, or tools" autoComplete="off" />
-      </form>
 
       <nav className="desktop-nav" aria-label="Primary">
         {NAV_LINKS.map(({ route, label }) => (
@@ -655,10 +636,10 @@ export default function App() {
     <>
       {/* Lets keyboard users bypass the nav; the first thing Tab reaches. */}
       <a className="skip-link" href="#top">Skip to main content</a>
-      <NetworkField />
+      {route.name!=='home'&&<NetworkField />}
       <SiteHeader routeName={route.name} />
 
-      <main id="top">
+      <main id="top" className={route.name==='home'?'customer-home':undefined}>
       {route.name === 'directory' && <Directory />}
       {route.name === 'employer' && <Employer />}
       {route.name === 'compare' && <Compare />}
@@ -672,39 +653,32 @@ export default function App() {
 
       {route.name === 'home' && (
         <>
-        <section className="hero">
-          <div className="hero-pill"><span /> Free desktop beta · Windows · macOS · Linux</div>
-          <h1>See your AI activity in one place.</h1>
-          <p>Measure usage across supported AI coding tools, review a private activity record on your computer, and keep a signed history of your work. Share a public profile only if you choose. No GitHub account or terminal setup needed for the desktop packages.</p>
-          <div className="hero-actions">
-            <a className="cta" href={href({ name: 'join' })}>Download Ledger →</a>
-            <a href={href({ name: 'member', handle: 'bryan' })}>See an example profile</a>
+        <section className="customer-hero">
+          <div className="customer-hero-copy">
+            <p className="customer-kicker">LEDGER / DESKTOP</p>
+            <h1>Know how you work with AI.</h1>
+            <p>One private record of your AI activity. See the tools you use, your active days and usage over time. Share a profile only when you want to.</p>
+            <div className="customer-actions"><a className="btn btn-primary" href={href({ name: 'join' })}>Download Ledger</a><a className="customer-text-link" href={href({ name: 'member', handle: 'bryan' })}>See an example →</a></div>
+            <p className="customer-meta">Free desktop beta · Windows, Mac &amp; Linux · No account needed to measure</p>
           </div>
-          <ul className="hero-facts">
-            <li>Free and open source</li>
-            <li>Private measurement first</li>
-            <li>Device-signed records</li>
-            <li>Optional public profile</li>
-          </ul>
-          <div className="trust-strip" aria-label="How Ledger works in three steps">
-            <div><strong>1. Install</strong><span>Choose your desktop operating system and processor.</span></div>
-            <div><strong>2. Measure</strong><span>Approve the tools you use and see your local activity.</span></div>
-            <div><strong>3. Share, if you want</strong><span>Review a signed record and decide whether to publish.</span></div>
-          </div>
-          <details className="home-deep"><summary><span>See the original developer workflow</span><small>Recorded CLI demonstration from July 2026; desktop installation is now available.</small></summary><TerminalDemo /><SiteTour /></details>
+          <aside className="customer-preview" aria-label="Illustration of the private activity view">
+            <div className="preview-top"><span><LedgerMark /> Ledger</span><span className="preview-local">Private on this device</span></div>
+            <div className="preview-body"><span className="customer-kicker">YOUR ACTIVITY</span><h2>Everything in one place.</h2><div className="preview-stats"><div><small>Active days</small><strong>—</strong></div><div><small>AI tools</small><strong>—</strong></div></div>
+            <div className="preview-track"><span/><span/><span/><span/><span/><span/><span/></div><p>Choose your sources to see your own activity.</p><div className="preview-seal">Your data stays local until you choose to publish.</div></div>
+            <span className="preview-caption">Illustration · not live user data</span>
+          </aside>
         </section>
-
-        <HowItWorks />
-        <WhyDifferent />
-        <ValueForBoth />
-
-        <section className="example-intro" id="example">
-          <div className="section-kicker"><span /> A LIVE, SIGNED PROFILE</div>
-          <h2>Explore a real example profile.</h2>
-          <p>Explore the operator&apos;s published record and check its signature in your browser. <a href={href({ name: 'member', handle: 'bryan' })}>Open the full profile</a>. A valid signature confirms record integrity, not expertise or the honesty of the source logs.</p>
+        <section className="customer-steps" id="how" aria-label="Getting started">
+          <article><span>01</span><h2>Install</h2><p>Choose your computer and open Ledger.</p></article>
+          <article><span>02</span><h2>Measure</h2><p>Approve your AI tools. See your activity privately.</p></article>
+          <article><span>03</span><h2>Keep or share</h2><p>Keep your record on your device, or publish a signed profile.</p></article>
         </section>
-
-        {showExample&&snapshot.profile ? <ExampleProfileCard snapshot={snapshot} verified={verified} /> : <p role="status" className="muted">{loadState==='loading'?'Loading the example record…':'The example summary is unavailable. Open the published profile directly.'}</p>}
+        <section className="customer-example" id="example">
+          <div><p className="customer-kicker">OPTIONAL PUBLIC PROFILE</p><h2>Share your work on your terms.</h2><p>Your signed profile can show your activity and work evidence. A signature confirms record integrity, not skill, identity or source honesty.</p><a className="customer-text-link" href={href({ name: 'directory' })}>Browse public profiles →</a></div>
+          {showExample&&snapshot.profile ? <ExampleProfileCard snapshot={snapshot} verified={verified} /> : <div className="customer-example-empty"><p role="status">{loadState==='loading'?'Loading the example…':'The example summary is unavailable.'}</p><a href={href({ name: 'member', handle: 'bryan' })}>Open the published profile</a></div>}
+        </section>
+        <section className="customer-bottom"><div><h2>Start with your own activity.</h2><p>No GitHub account, terminal setup or public listing required.</p></div><a className="btn btn-primary" href={href({ name: 'join' })}>Get Ledger</a></section>
+        <details className="home-deep customer-advanced"><summary><span>Technical details and original developer demo</span><small>Methodology, research, recruiting and historical activity records</small></summary><HowItWorks /><WhyDifferent /><ValueForBoth /><TerminalDemo /><SiteTour />
         {showExample&&<>
 
         {/*
@@ -797,6 +771,7 @@ export default function App() {
   
         {snapshot.warnings.length ? <section className="panel warnings"><div className="section-kicker"><span /> SAFE WARNINGS</div><ul>{snapshot.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul></section> : null}
         </>}
+        </details>
         </>
       )}
       </main>
