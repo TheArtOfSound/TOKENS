@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { randomBytes, createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { homedir } from 'node:os';
 import { SOURCE_DISCLOSURES, loadConsent, saveConsentOrThrow, type SourceKey } from './lib/consent';
@@ -37,12 +37,15 @@ function save(file:string,value:unknown){
 }
 const home=homedir();
 const roots:Partial<Record<SourceKey,string[]>>={
-  claude:[path.join(home,'.claude','projects')],
-  codex:[path.join(process.env.CODEX_HOME||path.join(home,'.codex'),'sessions')],
+  claude:[process.env.TOKENS_CLAUDE_DIR||path.join(home,'.claude','projects')],
+  codex:[process.env.TOKENS_CODEX_DIR||path.join(process.env.CODEX_HOME||path.join(home,'.codex'),'sessions')],
   grok:[process.env.TOKENS_GROK_DIR||path.join(home,'.grok','sessions')],
-  kimi:[path.join(home,'.kimi','sessions'),path.join(home,'.kimi-code','sessions')],
+  kimi:(process.env.TOKENS_KIMI_DIR||process.env.KIMI_DATA_DIR||[path.join(home,'.kimi','sessions'),path.join(home,'.kimi-code','sessions')].join(',')).split(',').map(p=>p.trim()).filter(Boolean),
 };
 const disclosures=SOURCE_DISCLOSURES.filter(s=>s.key!=='imported');
+// Probe the optional executable, not any usage logs. Cache for the session.
+const ccusageAvailable=spawnSync(process.platform==='win32'?'where.exe':'which',[process.env.CCUSAGE_BIN||'ccusage'],{stdio:'ignore',timeout:3000}).status===0;
+function detected(key:SourceKey){return Boolean(roots[key]?.some(p=>existsSync(p)));}
 function getState(){
   const {config}=loadConsent();
   const profile=read(profileFile)||{};
@@ -50,7 +53,8 @@ function getState(){
   const valid=!!s&&s.isSampleData===false&&verifySnapshot(s).valid;
   return {profile:{displayName:profile.displayName||'',handle:profile.handle||''},
     sources:disclosures.map(d=>({key:d.key,name:d.name,reads:d.reads,extracts:d.extracts,discards:d.discards,network:d.networkAccess,
-      detected: d.key!=='imported'&&Boolean(roots[d.key]?.some(p=>existsSync(p))),
+      detected: d.key!=='imported'&&detected(d.key),
+      available:d.key!=='imported'&&(d.key==='projectScan'||detected(d.key)||(d.key!=='grok'&&ccusageAvailable)),
       enabled: d.key!=='imported'&&config.createdBy==='user'&&config.sources[d.key]===true})),
     job, snapshot:valid?{tokens:s.totals?.totalTokens??0,days:s.profile?.activity?.activeDays??null,
       providers:Object.keys(s.providers??{}),generatedAt:s.generatedAt,digest:s.signature.payloadSha256}:null,
@@ -91,6 +95,8 @@ function measure(data:any){
   for(const d of disclosures){if(d.key!=='imported')config.sources[d.key]=selected.includes(d.key);}
   config.createdBy='user';
   config.fields.qiraProjects=config.sources.projectScan;
+  // Existing legacy GitHub approval must not trigger a publish during private measurement.
+  delete config.directoryListing;
   // This graphical workflow never activates the legacy publication route.
   saveConsentOrThrow(config);
   stopRefresh();
@@ -154,7 +160,7 @@ function launchCollection(){
   const entry=process.env.LEDGER_CLI_ENTRY;
   if(!entry||!path.isAbsolute(entry))throw new Error('Use the packaged Ledger application.');
   job={state:'running',message:'Measuring approved local activity…'};
-  const child=spawn(process.execPath,[entry,'collect'],{cwd:root,env:process.env,stdio:'ignore',windowsHide:true});
+  const child=spawn(process.execPath,[entry,'collect'],{cwd:root,env:{...process.env,TOKENS_CODEX_DIR:roots.codex?.[0],LEDGER_PRIVATE_MEASUREMENT:'1'},stdio:'ignore',windowsHide:true});
   child.once('error',()=>{job={state:'error',message:'Could not start the collector.'};});
   child.once('close',async code=>{
     const s=read(snapshotFile);
