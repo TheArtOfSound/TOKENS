@@ -8,6 +8,8 @@ on:
       - 'collector/**'
       - 'edge/ledger-account/**'
       - 'scripts/*portable.mjs'
+      - 'scripts/build-native.mjs'
+      - 'packaging/**'
       - 'scripts/smoke-*.mjs'
       - '.github/workflows/ledger-portable.yml'
       - 'package*.json'
@@ -19,7 +21,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        include:
+          - {os: ubuntu-24.04, arch: x64}
+          - {os: ubuntu-24.04-arm, arch: arm64}
+          - {os: windows-latest, arch: x64}
+          - {os: windows-11-arm, arch: arm64}
+          - {os: macos-latest, arch: arm64}
+          - {os: macos-15-intel, arch: x64}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -27,6 +35,8 @@ jobs:
         with:
           node-version: '24'
           cache: npm
+          architecture: ${{ matrix.arch }}
+      - run: node -e "if(process.arch !== '${{ matrix.arch }}') process.exit(1)"
       - run: npm ci
       - run: npm run typecheck
       - run: npm run test:edge
@@ -34,9 +44,10 @@ jobs:
       - run: node scripts/smoke-desktop.mjs
       - run: node scripts/smoke-collector-hosted.mjs
       - run: node scripts/archive-portable.mjs
+      - run: node scripts/build-native.mjs
       - uses: actions/upload-artifact@v4
         with:
-          name: ledger-portable-${{ runner.os }}-${{ runner.arch }}
+          name: ledger-portable-${{ runner.os }}-${{ matrix.arch }}
           path: release-assets/
           if-no-files-found: error
           retention-days: 7
@@ -60,13 +71,13 @@ jobs:
         run: |
           set -euo pipefail
           cd assets
-          for archive in ledger-win32-x64.zip ledger-darwin-arm64.tar.gz ledger-linux-x64.tar.gz; do
+          for archive in ledger-win32-{x64,arm64}.zip ledger-win32-{x64,arm64}-setup.exe ledger-darwin-{x64,arm64}.tar.gz ledger-darwin-{x64,arm64}.dmg ledger-linux-{x64,arm64}.tar.gz ledger-linux-{x64,arm64}.deb; do
             test -s "$archive"
             sha256sum -c "$archive.sha256"
           done
-          tag=v0.2.0-portable.2
+          tag=v0.2.0-portable.3
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Immutable release already exists; bump beta tag for a subsequent release."
             exit 0
           fi
-          gh release create "$tag" ./* --target "$GITHUB_SHA" --prerelease --title "Ledger portable beta 2" --notes "Portable graphical collector for Windows x64, macOS Apple Silicon, and Linux x64. Extract the archive and follow START-HERE.txt. SHA-256 files accompany each archive. These are unsigned beta packages, not notarized installers. No Git or external Node installation needed. Publication is optional."
+          gh release create "$tag" ./* --target "$GITHUB_SHA" --prerelease --title "Ledger desktop beta 3" --notes "Desktop beta for Windows, macOS and Linux, x64 and ARM64. Native setup EXE, application DMG and Debian package plus portable alternatives. SHA-256 files accompany every package. Windows is unsigned; macOS has ad-hoc integrity signing only, not Developer ID or notarization. No Git or external Node installation needed. Do not bypass operating-system security warnings. Publication is optional."
