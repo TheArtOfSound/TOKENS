@@ -20,6 +20,7 @@ import { href, navigate, useRoute } from './lib/router';
 import { safeUrl, linkProps } from './lib/safeUrl';
 import { CAVEATS } from './lib/caveats';
 import { verifySnapshotInBrowser } from './lib/verify';
+import { loadKeyTrustMaterials } from './lib/keyTrust';
 
 const dataUrl = `${import.meta.env.BASE_URL}data/latest.json`;
 
@@ -642,7 +643,7 @@ export default function App() {
   useEffect(()=>{
     let active=true;
     setVerified(false);
-    if(loadState==='loaded'&&!snapshot.isSampleData)void verifySnapshotInBrowser(snapshot).then(result=>{if(active)setVerified(result.state==='valid');}).catch(()=>{});
+    if(loadState==='loaded'&&!snapshot.isSampleData)void loadKeyTrustMaterials().then(trust=>verifySnapshotInBrowser(snapshot as unknown as Record<string,unknown>,trust.revokedKeyIds,trust.history)).then(result=>{if(active)setVerified(result.state==='valid');}).catch(()=>{});
     return()=>{active=false;};
   },[snapshot,loadState]);
   const showExample=loadState==='loaded'&&!snapshot.isSampleData;
