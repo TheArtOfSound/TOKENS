@@ -33,8 +33,8 @@ export function Account() {
   const [handle, setHandle] = useState('');
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  const [published, setPublished] = useState(false);
-  const [managed, setManaged] = useState(false);
+  const [published, setPublished] = useState<boolean|null>(null);
+  const [managed, setManaged] = useState<boolean|null>(null);
   const [withdrawing, setWithdrawing] = useState(false);
 
   useEffect(() => {
@@ -59,11 +59,11 @@ export function Account() {
     let active = true;
     loadRegistry().then(data => {
       if (active) setPublished(data.members.some(member => member.handle === state.account.handle));
-    }).catch(() => { if (active) setPublished(false); });
+    }).catch(() => { if (active) setPublished(null); });
     fetch('/api/publish/v1/me', {credentials:'same-origin',cache:'no-store'})
       .then(async response => response.ok ? response.json() : null)
-      .then(data => {if(active)setManaged(data?.published === true);})
-      .catch(() => {if(active)setManaged(false);});
+      .then(data => {if(active)setManaged(data?data.published===true:null);})
+      .catch(() => {if(active)setManaged(null);});
     return () => { active = false; };
   }, [state]);
 
@@ -83,7 +83,7 @@ export function Account() {
         <p className="section-kicker">ACCOUNT</p>
         <h1>Your Ledger account</h1>
         <p className="join-error" role="alert">{state.message}</p>
-        <a className="btn btn-primary" href={callbackUrl}>Reconnect through Oort</a>
+        <a className="btn btn-primary" href={callbackUrl}>Try signing in again</a>
       </section>
     );
   }
@@ -93,21 +93,20 @@ export function Account() {
       <section className="account-page">
         <header className="account-intro">
           <p className="section-kicker">OWNERSHIP</p>
-          <h1>Own your Ledger account with Oort.</h1>
+          <h1>Sign in to Ledger.</h1>
           <p className="lede">
-            One Oort identity controls your Ledger handle and account settings. Your provider logs, prompts,
-            code, signing key, and private usage ledger stay on your machine.
+            Manage your public profile and connected computers. You do not need an account to measure privately on your computer.
           </p>
           {notice ? <p className="join-error" role="alert">{notice}</p> : null}
-          <a className="btn btn-primary account-connect" href={callbackUrl}>Continue with Oort</a>
+          <a className="btn btn-primary account-connect" href={callbackUrl}>Continue with Qira account</a>
         </header>
-        <div className="account-boundary" role="note">
-          <strong>What this proves</strong>
+        <p><a href={href({name:"join"})}>New to Ledger? Download the desktop app →</a></p>
+        <details className="account-boundary"><summary>What signing in means</summary>
           <p>
             Signing in proves control of that Oort account and binds it to one Ledger account. It does not
             prove legal identity, authorship, skill, source honesty, or that any published snapshot is accurate.
           </p>
-        </div>
+        </details>
       </section>
     );
   }
@@ -148,8 +147,8 @@ export function Account() {
     <section className="account-page">
       <header className="account-title-row">
         <div>
-          <p className="section-kicker">YOUR LEDGER</p>
-          <h1>Account and ownership</h1>
+          <p className="section-kicker">SETTINGS</p>
+          <h1>Your account</h1>
         </div>
         <div className="account-identity">
           <span className="account-avatar" style={{ background: account.avatarColor || '#111827' }}>
@@ -168,15 +167,15 @@ export function Account() {
       <div className="account-status-line">
         <span className="account-status-dot" />
         <div>
-          <strong>Owned by your Oort account</strong>
-          <p>{published ? 'Your current handle is listed in the public Ledger directory.' : 'Your account is private until you publish and request directory listing.'}</p>
+          <strong>Public profile</strong>
+          <p>{managed===true ? 'Your managed public profile is live.' : published===true ? 'A public directory entry exists for this handle.' : managed===null||published===null ? 'Checking public profile status.' : 'No public profile is listed. Open Ledger on your computer to publish if you choose.'}</p>
         </div>
       </div>
 
       <div className="account-layout">
         <form className="account-settings" onSubmit={(event) => void saveHandle(event)}>
           <h2>Ledger handle</h2>
-          <p className="muted">This is your owned Ledger account name. Publishing a signed profile remains a separate, explicit action.</p>
+          <p className="muted">Choose the address of your optional public profile. Changing your handle does not publish anything.</p>
           <label htmlFor="ledger-handle">Handle</label>
           <div className="account-handle-field">
             <span>ledger.imagineqira.com/u/</span>
@@ -201,18 +200,14 @@ export function Account() {
         <aside className="account-next">
           <h2>{published ? 'Profile connected' : 'Publish when you choose'}</h2>
           <p>
-            The Oort account owns the handle. Your signed evidence still comes from the local Ledger collector
-            and never becomes public just because you signed in.
+            Open Ledger on your computer, connect this account, and review your record before publishing.
           </p>
-          {!published ? <a href={href({ name: 'join' })}>Set up the local collector →</a> : <a href={href({ name: 'verify' })}>Verify your snapshot →</a>}
+          {!published ? <a href={href({ name: 'join' })}>Download Ledger →</a> : <a href={href({ name: 'verify' })}>Verify your snapshot →</a>}
         </aside>
       </div>
 
       {managed ? <div className="account-boundary"><h2>Public activity record</h2><p>Ledger hosts your signed snapshot. Withdraw it whenever you choose.</p><button className="btn btn-ghost" type="button" disabled={withdrawing} onClick={() => void withdrawManaged()}>{withdrawing ? "Withdrawing…" : "Withdraw public profile"}</button></div> : null}
-      <div className="account-boundary" role="note">
-        <strong>Ownership boundary</strong>
-        <p>{account.ownershipClaim}</p>
-      </div>
+      <details className="account-boundary"><summary>Account and identity details</summary><p>{account.ownershipClaim}</p></details>
 
       <div className="account-session-actions">
         <button type="button" className="text-button" onClick={() => void signOutLedger().then(() => setState({ kind: 'signed-out' }))}>Sign out of Ledger</button>
@@ -224,7 +219,7 @@ export function Account() {
             void deleteLedgerAccount().then(() => setState({ kind: 'signed-out' }), (error: unknown) => setNotice(error instanceof Error ? error.message : 'Could not delete account.'));
           }}
         >
-          Delete Ledger account link
+          Delete Ledger account
         </button>
       </div>
     </section>
