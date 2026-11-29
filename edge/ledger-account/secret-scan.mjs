@@ -140,7 +140,7 @@ const UUID_ALLOWED_PATHS = new Set([
 ]);
 
 /** Recursively scan any value for prohibited content. Returns all findings. */
-export function scanForProhibited(value, path = ' {
+export function scanForProhibited(value, path = '$', findings = []) {
   if (typeof value === 'string') {
     const before = findings.length;
     scanString(value, path, findings);
@@ -174,41 +174,5 @@ export function scanForProhibited(value, path = ' {
 
 /** True if the string is safe to publish (no prohibited pattern). */
 export function isSafeString(value) {
-  return scanForProhibited(value).length === 0;
-}
-, findings = []) {
-  if (typeof value === 'string') {
-    const before = findings.length;
-    scanString(value, path, findings);
-    // Waive an email-only finding at an allowlisted contact path.
-    if (EMAIL_ALLOWED_PATHS.has(path)) {
-      for (let i = findings.length - 1; i >= before; i -= 1) {
-        if (/email/i.test(findings[i].label)) findings.splice(i, 1);
-      }
-    }
-    // Waive UUID findings only on intentional signature fields.
-    if (UUID_ALLOWED_PATHS.has(path)) {
-      for (let i = findings.length - 1; i >= before; i -= 1) {
-        if (/UUID session-like id/i.test(findings[i].label)) findings.splice(i, 1);
-      }
-    }
-    return findings;
-  }
-  if (Array.isArray(value)) {
-    value.forEach((item, index) => scanForProhibited(item, `${path}[${index}]`, findings));
-    return findings;
-  }
-  if (value && typeof value === 'object') {
-    for (const [key, child] of Object.entries(value)) {
-      // Keys can themselves carry secrets (e.g. a leaked env-var name as a key).
-      scanString(key, `${path}.<key:${key}>`, findings);
-      scanForProhibited(child, `${path}.${key}`, findings);
-    }
-  }
-  return findings;
-}
-
-/** True if the string is safe to publish (no prohibited pattern). */
-export function isSafeString(value: string): boolean {
   return scanForProhibited(value).length === 0;
 }
