@@ -53,3 +53,13 @@ echo
 info "Open guide: https://ledger.imagineqira.com/join"
 info "Uninstall: rm -rf \"$INSTALL_DIR\""
 echo
+
+# stdin belongs to the downloaded script when piped from curl; use the terminal
+# explicitly, and never prompt during a noninteractive install.
+if [ "${TOKENS_INSTALL_ONLY:-0}" != "1" ] && [ -t 1 ] && ( : </dev/tty ) 2>/dev/null; then
+  printf 'Open Ledger setup now? [Y/n] ' >/dev/tty
+  IFS= read -r answer </dev/tty || answer=n
+  case "$answer" in
+    ''|y|Y|yes|YES|Yes) ( cd "$INSTALL_DIR" && npm run join </dev/tty ) ;;
+  esac
+fi
