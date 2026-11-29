@@ -29,6 +29,11 @@ try {
   const data=await state.json();
   assert.equal(data.snapshot,null);
   assert.equal(data.autoRefresh,false);
+  assert.equal(data.background.enabled,false);
+  assert.equal(data.background.configured,false);
+  const backgroundDenied=await fetch(base+'/api/background',{method:'POST',headers:{...auth,origin:base,'content-type':'application/json'},body:JSON.stringify({enabled:true,consent:false})});
+  assert.equal(backgroundDenied.status,400);
+  assert.equal(existsSync(path.join(root,'profile','background-local.json')),false);
   const refreshDenied=await fetch(base+'/api/refresh',{method:'POST',headers:{...auth,origin:base,'content-type':'application/json'},body:JSON.stringify({enabled:true,consent:false})});
   assert.equal(refreshDenied.status,400);
   const refreshWithoutSources=await fetch(base+'/api/refresh',{method:'POST',headers:{...auth,origin:base,'content-type':'application/json'},body:JSON.stringify({enabled:true,consent:true})});
