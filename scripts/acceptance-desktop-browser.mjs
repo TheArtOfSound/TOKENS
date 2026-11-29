@@ -81,6 +81,8 @@ try{
   assert.deepEqual(external,[]);
   await page.locator('#quit').click();
   await page.getByText('Ledger session closed.',{exact:false}).waitFor();
+  await page.waitForTimeout(200);
+  assert.deepEqual(errors,[]);
   console.log('Browser acceptance: first run, consent denial, real fixture measurement, navigation, reload, refresh and no external browser requests passed.');
 }finally{
   if(browser)await browser.close();
