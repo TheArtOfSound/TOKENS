@@ -48,6 +48,25 @@ export async function handlePairing(request, env, resolveSession) {
   if(!route.startsWith('/api/device-pair/'))return null;
   const method=request.method;
   const now=Date.now();
+  if(route==='/api/device-pair/devices'&&method==='GET'){
+    const a=await resolveSession(request,env);
+    if(!a)return json({error:'sign_in_required'},401);
+    const rows=await env.DB.prepare('SELECT key_id,created_at,expires_at FROM ledger_paired_devices WHERE user_id=? ORDER BY created_at DESC').bind(a.oort_user_id).all();
+    return json({devices:rows.results.map(d=>({keyId:d.key_id,connectedAt:d.created_at,expiresAt:d.expires_at,active:d.expires_at>now}))});
+  }
+  if(route==='/api/device-pair/revoke'&&method==='POST'){
+    if(request.headers.get('origin')!==ORIGIN)return json({error:'origin_not_allowed'},403);
+    const a=await resolveSession(request,env);
+    if(!a)return json({error:'sign_in_required'},401);
+    const input=await body(request);
+    if(typeof input?.keyId!=='string'||!/^[a-f0-9]{16}$/.test(input.keyId)||input.confirm!==true)return invalid();
+    // Both the credential and already-approved requests must disappear atomically.
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM ledger_device_pairings WHERE approved_user_id=? AND key_id=?').bind(a.oort_user_id,input.keyId),
+      env.DB.prepare('DELETE FROM ledger_paired_devices WHERE user_id=? AND key_id=?').bind(a.oort_user_id,input.keyId)
+    ]);
+    return json({status:'revoked',keyId:input.keyId});
+  }
   if(route==='/api/device-pair/start'&&method==='POST'){
     const input=await body(request);
     if(!input||!await verifyPairingProof(input))return invalid();
@@ -90,18 +109,14 @@ export async function handlePairing(request, env, resolveSession) {
     const row=await env.DB.prepare('SELECT * FROM ledger_device_pairings WHERE id=? AND secret_hash=? AND expires_at>?').bind(input.pairingId,hash,now).first();
     if(!row)return json({error:'pairing_unavailable'},404);
     if(!row.approved_user_id)return json({status:'pending'},202);
-    // Idempotent retry: the client already holds the random secret, so the
-    // server need not return or store a plaintext credential.
-    const keyOwner=await env.DB.prepare('SELECT user_id,public_key FROM ledger_paired_devices WHERE key_id=?').bind(row.key_id).first();
-    if(keyOwner&&(keyOwner.user_id!==row.approved_user_id||keyOwner.public_key!==row.public_key))return json({error:'device_key_conflict'},409);
-    const existing=await env.DB.prepare('SELECT token_hash FROM ledger_paired_devices WHERE key_id=? AND user_id=?').bind(row.key_id,row.approved_user_id).first();
-    if(existing&&existing.token_hash!==hash)return json({error:'device_already_paired'},409);
-    if(!existing){
-      try{
-        await env.DB.prepare('INSERT INTO ledger_paired_devices (key_id,user_id,public_key,token_hash,created_at,expires_at) VALUES (?,?,?,?,?,?)')
-          .bind(row.key_id,row.approved_user_id,row.public_key,hash,now,now+DEVICE_TTL).run();
-      }catch{return json({error:'device_key_conflict'},409);}
-    }
+    // Only a currently approved pairing may issue a credential. A newer
+    // browser approval for the same account and key rotates an expired/lost
+    // credential; older requests cannot restore a revoked or rotated token.
+    await env.DB.prepare(
+      'INSERT INTO ledger_paired_devices (key_id,user_id,public_key,token_hash,created_at,expires_at) SELECT p.key_id,p.approved_user_id,p.public_key,p.secret_hash,p.approved_at,? FROM ledger_device_pairings p JOIN ledger_accounts a ON a.oort_user_id=p.approved_user_id WHERE p.id=? AND p.secret_hash=? AND p.expires_at>? ON CONFLICT(key_id) DO UPDATE SET token_hash=excluded.token_hash,created_at=excluded.created_at,expires_at=excluded.expires_at WHERE ledger_paired_devices.user_id=excluded.user_id AND ledger_paired_devices.public_key=excluded.public_key AND excluded.created_at>ledger_paired_devices.created_at'
+    ).bind(now+DEVICE_TTL,input.pairingId,hash,now).run();
+    const current=await env.DB.prepare('SELECT key_id FROM ledger_paired_devices WHERE key_id=? AND user_id=? AND token_hash=? AND expires_at>?').bind(row.key_id,row.approved_user_id,hash,now).first();
+    if(!current)return json({error:'device_key_conflict_or_stale_approval'},409);
     return json({status:'paired',keyId:row.key_id,publicationConsent:false});
   }
   return json({error:'not_found'},404);
