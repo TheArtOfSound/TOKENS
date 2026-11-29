@@ -95,8 +95,7 @@ function measure(data:any){
   for(const d of disclosures){if(d.key!=='imported')config.sources[d.key]=selected.includes(d.key);}
   config.createdBy='user';
   config.fields.qiraProjects=config.sources.projectScan;
-  // Existing legacy GitHub approval must not trigger a publish during private measurement.
-  delete config.directoryListing;
+  // Preserve previous legacy listing decisions; private mode never refreshes the registry.
   // This graphical workflow never activates the legacy publication route.
   saveConsentOrThrow(config);
   stopRefresh();
