@@ -7,6 +7,8 @@ on:
     paths:
       - '.github/workflows/ledger-portable.yml'
       - 'scripts/archive-portable.mjs'
+  push:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
@@ -28,6 +30,8 @@ jobs:
       - run: npm run test:edge
       - run: node scripts/build-portable.mjs
       - run: node scripts/smoke-desktop.mjs
+      - run: node scripts/smoke-collector-hosted.mjs
+      - run: node scripts/package-portable.mjs
       - run: node scripts/archive-portable.mjs
       - uses: actions/upload-artifact@v4
         with:
@@ -65,3 +69,37 @@ jobs:
             exit 1
           fi
           gh release create "$tag" ./* --target "$GITHUB_SHA" --prerelease --title "Ledger portable beta 1" --notes "Portable graphical collector for Windows x64, macOS Apple Silicon, and Linux x64. Extract the archive and follow START-HERE.txt. SHA-256 files accompany each archive. These are unsigned beta packages, not notarized installers. No Git or external Node installation needed. Publication is optional."
+
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: portable
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: ledger-portable-beta-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ledger-portable-*
+          path: release-assets
+          merge-multiple: true
+      - name: Publish verified beta archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd release-assets
+          for name in ledger-win32-x64.zip ledger-linux-x64.tar.gz ledger-darwin-arm64.tar.gz; do
+            test -s "$name"
+            sha256sum --check "$name.sha256"
+          done
+          cd ..
+          tag=ledger-portable-v0.2.0-beta.1
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Immutable release already exists; bump beta version for subsequent builds."
+            exit 0
+          fi
+          gh release create "$tag" release-assets/* --target "$GITHUB_SHA" --title "Ledger portable desktop beta 0.2.0" --prerelease --notes "Portable unsigned desktop beta for Windows x64, Linux x64 and macOS Apple Silicon. Extract the entire archive, review SHA-256 checksums, and open the launcher. No Git, npm or separate Node installation required. Do not bypass operating-system security warnings. Hosted features depend on the production service."
