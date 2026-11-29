@@ -1,5 +1,5 @@
 // The distributed build and release workflow must agree on this immutable tag.
-export const RELEASE_TAG='v0.2.0-portable.6';
+export const RELEASE_TAG='v0.2.0-portable.7';
 const ROOT='https://github.com/TheArtOfSound/TOKENS/releases';
 const API='https://api.github.com/repos/TheArtOfSound/TOKENS/releases';
 export function parseBeta(tag:unknown):number|null{
@@ -18,7 +18,7 @@ export function selectUpdate(releases:unknown,platform:string,arch:string){
   });
   if(!candidate)return {status:'unavailable',installed:RELEASE_TAG};
   if(parseBeta(candidate.tag_name)!<=current)return {status:'current',installed:RELEASE_TAG};
-  return {status:'available',installed:RELEASE_TAG,latest:candidate.tag_name,page:'https://ledger.imagineqira.com/join/'};
+  return {status:'available',installed:RELEASE_TAG,latest:candidate.tag_name,page:'https://ledger.imagineqira.com/join/',releaseUrl:ROOT+'/tag/'+candidate.tag_name};
 }
 export async function checkUpdate(){
   // Explicit button only. No activity data, account cookies, or device credentials

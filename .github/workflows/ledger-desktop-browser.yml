@@ -1,0 +1,32 @@
+name: Ledger desktop browser acceptance
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'collector/**'
+      - 'scripts/acceptance-desktop-browser.mjs'
+      - '.github/workflows/ledger-desktop-browser.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm install --no-save --package-lock=false --ignore-scripts playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/build-portable.mjs
+      - run: node scripts/acceptance-desktop-browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-browser-evidence
+          path: desktop-browser-evidence/
+          if-no-files-found: warn
