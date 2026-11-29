@@ -28,6 +28,11 @@ try {
   assert.equal(state.status,200);
   const data=await state.json();
   assert.equal(data.snapshot,null);
+  assert.equal(data.autoRefresh,false);
+  const refreshDenied=await fetch(base+'/api/refresh',{method:'POST',headers:{...auth,origin:base,'content-type':'application/json'},body:JSON.stringify({enabled:true,consent:false})});
+  assert.equal(refreshDenied.status,400);
+  const refreshWithoutSources=await fetch(base+'/api/refresh',{method:'POST',headers:{...auth,origin:base,'content-type':'application/json'},body:JSON.stringify({enabled:true,consent:true})});
+  assert.equal(refreshWithoutSources.status,400);
   assert.ok(data.sources.every(s=>!s.enabled));
   const invalid=await fetch(base+'/api/measure',{method:'POST',headers:{...auth,origin:'https://example.invalid','content-type':'application/json'},body:'{}'});
   assert.equal(invalid.status,403);
