@@ -46,7 +46,7 @@ function member(row){
 }
 async function isReserved(handle){
   // Preserve every existing legacy registry member. Network failures fail closed.
-  const r=await fetch(ORIGIN+'/data/profiles/index.json',{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(5000)});
+  const r=await fetch(ORIGIN+'/data/profiles/index.json',{cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(5000)});
   if(!r.ok)throw new Error('Legacy registry unavailable');
   const data=await r.json();
   if(!Array.isArray(data.members))throw new Error('Legacy registry malformed');
