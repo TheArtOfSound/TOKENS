@@ -7,7 +7,7 @@ import { homedir } from 'node:os';
 import { SOURCE_DISCLOSURES, loadConsent, saveConsentOrThrow, type SourceKey } from './lib/consent';
 import { verifySnapshot, loadOrCreateDeviceKey, publicKeyFrom, signStatement } from './lib/signing';
 import { renderDesktop } from './desktopView';
-import { backgroundStatus,enableBackground,disableBackground,revokeLocalGrant } from './lib/background';
+import { backgroundStatus,enableBackground,disableBackground } from './lib/background';
 import { withCollectionLock } from './lib/collectionLock';
 
 const ORIGIN='https://ledger.imagineqira.com';
@@ -94,7 +94,7 @@ function measure(data:any){
   if(!name||name.length>60||name==='Your Name'||!/^[a-z0-9][a-z0-9-]{1,38}$/.test(handle))throw new Error('Enter a name and a 2–39 character handle.');
   if(data.consent!==true||!selected.length||selected.some((k:unknown)=>typeof k!=='string'||!disclosures.some(d=>d.key===k)))throw new Error('Choose sources and explicitly approve local measurement.');
   withCollectionLock(()=>{
-  revokeLocalGrant();
+  if(backgroundStatus().configured)disableBackground();
   const existing=read(profileFile)||{};
   save(profileFile,{...existing,displayName:name,handle,headline:existing.headline||'AI activity record'});
   const {config}=loadConsent();
