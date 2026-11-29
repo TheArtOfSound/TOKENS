@@ -21,6 +21,7 @@
 
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { homedir } from 'node:os';
 
 /**
  * The event ledger uses node:sqlite, which Node still marks experimental, so it
@@ -44,9 +45,12 @@ USAGE
   ledger <command>
 
 GETTING STARTED
-  init          Create a Ledger workspace in the current directory
+  join          Guided private setup and optional publication
+  init          Create a Ledger workspace
   collect       Measure your local AI usage and sign a snapshot
-  list-me       Join the public directory (asks once, then automatic)
+  publish       Publish a reviewed signed snapshot through Ledger
+  pair          Connect your device to your Qira account
+  list-me       Legacy GitHub directory enrollment
 
 MANAGING IT
   status        Show what is measured, published, and consented to
@@ -144,7 +148,7 @@ function init(): void {
 }
 
 async function main(): Promise<void> {
-  const [command] = process.argv.slice(2);
+  const command = process.argv[2] ?? (process.env.LEDGER_BUNDLED === '1' ? 'join' : undefined);
 
   if (!command || command === '--help' || command === '-h' || command === 'help') {
     console.log(USAGE);
@@ -155,7 +159,37 @@ async function main(): Promise<void> {
     return;
   }
 
+  // Bundled launchers always use a persistent user-owned workspace. Internal
+  // subprocesses inherit the same absolute workspace and executable.
+  if (process.env.LEDGER_BUNDLED === '1') {
+    const root = path.resolve(process.env.LEDGER_WORKSPACE || path.join(
+      process.platform === 'win32' ? (process.env.LOCALAPPDATA || homedir()) :
+      process.platform === 'darwin' ? path.join(homedir(), 'Library', 'Application Support') :
+      (process.env.XDG_DATA_HOME || path.join(homedir(), '.local', 'share')), 'Ledger'));
+    mkdirSync(root, {recursive:true, mode:0o700});
+    process.env.LEDGER_WORKSPACE = root;
+    process.chdir(root);
+  }
   switch (command) {
+    case 'join':
+      await import('./join.js');
+      return;
+    case 'pair':
+    case 'pair:device':
+      await import('./pairDevice.js');
+      return;
+    case 'publish':
+    case 'publish:managed':
+      await import('./publishManaged.js');
+      return;
+    case 'consent:preview':
+      process.argv[2] = 'preview';
+      await import('./consent.js');
+      return;
+    case 'consent:delete':
+      process.argv[2] = 'delete';
+      await import('./consent.js');
+      return;
     case 'init':
       init();
       return;
@@ -175,6 +209,9 @@ async function main(): Promise<void> {
       await import('./status.js');
       return;
     case 'consent':
+      process.argv.splice(2, 1, process.argv[3] || 'show');
+      await import('./consent.js');
+      return;
     case 'export':
       await import('./consent.js');
       return;
