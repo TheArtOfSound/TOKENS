@@ -62,6 +62,7 @@ export async function handlePairing(request, env, resolveSession) {
     if(typeof input?.keyId!=='string'||!/^[a-f0-9]{16}$/.test(input.keyId)||input.confirm!==true)return invalid();
     // Both the credential and already-approved requests must disappear atomically.
     await env.DB.batch([
+      env.DB.prepare('DELETE FROM ledger_sync_grants WHERE user_id=? AND key_id=?').bind(a.oort_user_id,input.keyId),
       env.DB.prepare('DELETE FROM ledger_device_pairings WHERE approved_user_id=? AND key_id=?').bind(a.oort_user_id,input.keyId),
       env.DB.prepare('DELETE FROM ledger_paired_devices WHERE user_id=? AND key_id=?').bind(a.oort_user_id,input.keyId)
     ]);
