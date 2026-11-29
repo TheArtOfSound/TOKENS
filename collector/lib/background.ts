@@ -36,7 +36,9 @@ export function backgroundStatus(){
   const grant=read(grantPath);
   let enabled=false;
   try{enabled=grant?.version===1&&grant.localOnly===true&&grant.scope===localScope();}catch{}
-  return {enabled,configured:!!grant,last:read(statusPath)};
+  const last=read(statusPath);
+  const cleanupPending=last?.state==='disabled'&&last.schedulerRemoved===false;
+  return {enabled,configured:!!grant||cleanupPending,cleanupPending,last};
 }
 export function revokeLocalGrant(){
   rmSync(grantPath,{force:true});
@@ -114,7 +116,7 @@ function removeSchedule(){
 export function disableBackground(){
   revokeLocalGrant();
   const removed=removeSchedule();
-  write(statusPath,{state:'disabled',at:new Date().toISOString()});
+  write(statusPath,{state:'disabled',schedulerRemoved:removed,at:new Date().toISOString()});
   return {enabled:false,schedulerRemoved:removed};
 }
 export function enableBackground(consent:unknown){
