@@ -19,6 +19,7 @@ import { Account } from './views/Account';
 import { href, navigate, useRoute } from './lib/router';
 import { safeUrl, linkProps } from './lib/safeUrl';
 import { CAVEATS } from './lib/caveats';
+import { verifySnapshotInBrowser } from './lib/verify';
 
 const dataUrl = `${import.meta.env.BASE_URL}data/latest.json`;
 
@@ -171,7 +172,7 @@ function DailyChart({ snapshot }: { snapshot: PublicUsageSnapshot }) {
             </div>
           ))}
         </div>
-      ) : <p className="panel-copy">No daily records yet. Run the collector on the local Mac.</p>}
+      ) : <p className="panel-copy">No daily records yet. Measure activity on your computer.</p>}
     </section>
   );
 }
@@ -293,12 +294,12 @@ function HowItWorks() {
         <li>
           <span className="how-num">1</span>
           <h3>Measure locally</h3>
-          <p>You install a small open-source program — the <strong>collector</strong> — which reads the usage records supported AI agents already write on your machine and counts tokens into a private local ledger. Prompts, code, and file paths are never read.</p>
+          <p>You install a small open-source program — the <strong>collector</strong> — which reads the usage records supported AI agents already write on your machine and counts tokens into a private local ledger. Raw prompt and code content is excluded from published records.</p>
         </li>
         <li>
           <span className="how-num">2</span>
           <h3>Sign on your device</h3>
-          <p>The collector writes your totals to a single file — your <strong>snapshot</strong> — and signs it with a key generated on your own machine and kept in your keychain. The private key never leaves the device, and the signature is what makes the numbers tamper-evident.</p>
+          <p>The collector writes your totals to a single file — your <strong>snapshot</strong> — and signs it with a key generated on your own machine and kept locally using the available device key storage. The private key never leaves the device, and the signature is what makes the numbers tamper-evident.</p>
         </li>
         <li>
           <span className="how-num">3</span>
@@ -362,7 +363,7 @@ function ValueForBoth() {
             <li><strong>Opportunities come to you</strong> — evaluations, research, beta programs, contract work — via your contact action.</li>
             <li><strong>You are never paid by token volume.</strong> That would reward waste. Efficiency and outcomes are what matter.</li>
           </ul>
-          <a className="cta cta-sm" href={href({ name: 'join' })}>Add your profile →</a>
+          <a className="cta cta-sm" href={href({ name: 'join' })}>Get Ledger →</a>
         </div>
         <div className="value-col">
           <h3>If you hire or recruit</h3>
@@ -388,7 +389,7 @@ function ValueForBoth() {
  * mockup", which a summary card makes just as well while sending people to the
  * actual verifiable profile.
  */
-function ExampleProfileCard({ snapshot }: { snapshot: PublicUsageSnapshot }) {
+function ExampleProfileCard({ snapshot, verified }: { snapshot: PublicUsageSnapshot; verified: boolean }) {
   const profile = snapshot.profile!;
   const a = profile.activity;
   const stats: Array<[string, string]> = [
@@ -407,7 +408,7 @@ function ExampleProfileCard({ snapshot }: { snapshot: PublicUsageSnapshot }) {
           <strong>{profile.identity.displayName}</strong>
           <span>{profile.identity.headline}</span>
         </div>
-        <span className="sig sig-valid"><span aria-hidden="true" className="sig-dot" />Signature verified</span>
+        <span className={verified?"sig sig-valid":"sig"}><span aria-hidden="true" className="sig-dot" />{verified?"Signature verified":"Open profile to verify"}</span>
       </div>
       <dl className="example-card-stats">
         {stats.map(([label, value]) => (
@@ -434,7 +435,7 @@ function SiteFooter() {
           <div>
             <h3>Product</h3>
             <a href={href({ name: 'directory' })}>People</a>
-            <a href={href({ name: 'join' })}>Add your profile</a>
+            <a href={href({ name: 'join' })}>Get Ledger</a>
             <a href={href({ name: 'verify' })}>Verification</a>
           </div>
           <div>
@@ -555,7 +556,7 @@ function SiteHeader({ routeName }: { routeName: string }) {
             Your Ledger account
           </a>
           <a className="nav-button" href={href({ name: 'join' })} onClick={() => setMenuOpen(false)}>
-            Add your profile
+            Get Ledger
           </a>
         </div>
       </nav>
@@ -586,7 +587,7 @@ function SiteHeader({ routeName }: { routeName: string }) {
           </a>
         ))}
         <a className="account-link" href={href({ name: 'account' })} aria-current={routeName === 'account' ? 'page' : undefined}>Account</a>
-        <a className="nav-button" href={href({ name: 'join' })}>Add your profile</a>
+        <a className="nav-button" href={href({ name: 'join' })}>Get Ledger</a>
       </nav>
 
       <div className="qira-apps-chrome" aria-label="Qira Apps">
@@ -637,6 +638,14 @@ export default function App() {
     return () => { cancelled = true; };
   }, []);
 
+  const [verified,setVerified]=useState(false);
+  useEffect(()=>{
+    let active=true;
+    setVerified(false);
+    if(loadState==='loaded'&&!snapshot.isSampleData)void verifySnapshotInBrowser(snapshot).then(result=>{if(active)setVerified(result.state==='valid');}).catch(()=>{});
+    return()=>{active=false;};
+  },[snapshot,loadState]);
+  const showExample=loadState==='loaded'&&!snapshot.isSampleData;
   const largestDay = snapshot.daily.reduce((max, day) => (day.totalTokens > max.totalTokens ? day : max), snapshot.daily[0]);
   const qiraProjects = snapshot.qiraProjects ?? sampleSnapshot.qiraProjects ?? [];
   const showMobileCta = route.name === 'home' || route.name === 'directory' || route.name === 'employer';
@@ -663,35 +672,25 @@ export default function App() {
       {route.name === 'home' && (
         <>
         <section className="hero">
-          <div className="hero-pill"><span /> Local-first · claim-bounded evidence · open source</div>
-          <h1>A portable evidence record for AI-assisted work.</h1>
-          <p>
-            Not a token tracker, not an expertise score, and not a leaderboard. Connect locally observed AI
-            activity to work artifacts, assessments, and outcomes — with an explicit claim boundary on every
-            signal. Runs on your machine; prompts, code, and file paths never leave your computer.
-          </p>
+          <div className="hero-pill"><span /> Free desktop beta · Windows · macOS · Linux</div>
+          <h1>See your AI activity in one place.</h1>
+          <p>Measure usage across supported AI coding tools, review a private activity record on your computer, and keep a signed history of your work. Share a public profile only if you choose. No GitHub account or terminal setup needed for the desktop packages.</p>
           <div className="hero-actions">
-            <a className="cta" href={href({ name: 'member', handle: 'bryan' })}>See an example profile →</a>
-            <a href={href({ name: 'directory' })}>Browse people</a>
-            <a className="hero-link-quiet" href={href({ name: 'join' })}>Add your profile</a>
+            <a className="cta" href={href({ name: 'join' })}>Download Ledger →</a>
+            <a href={href({ name: 'member', handle: 'bryan' })}>See an example profile</a>
           </div>
           <ul className="hero-facts">
-            <li>Work &amp; durability first</li>
+            <li>Free and open source</li>
+            <li>Private measurement first</li>
             <li>Device-signed records</li>
-            <li>Integrity re-checked in your browser</li>
-            <li>Publish only when you choose</li>
+            <li>Optional public profile</li>
           </ul>
-          {/* The demo sits right after the three-step strip: the strip claims what
-              happens, this shows it happening, using real recorded output. */}
-          <TerminalDemo />
-          {/* A real recording of the above, for anyone who would rather watch. */}
-          <SiteTour />
           <div className="trust-strip" aria-label="How Ledger works in three steps">
-            <div><strong>1. Measure</strong><span>Local collector reads existing AI usage logs — never auto-publishes</span></div>
-            <div><strong>2. Sign</strong><span>Device key seals a public summary — private key never leaves</span></div>
-            <div><strong>3. Publish</strong><span>Explicit step: Ledger-hosted, self-host, or stay private</span></div>
+            <div><strong>1. Install</strong><span>Choose your desktop operating system and processor.</span></div>
+            <div><strong>2. Measure</strong><span>Approve the tools you use and see your local activity.</span></div>
+            <div><strong>3. Share, if you want</strong><span>Review a signed record and decide whether to publish.</span></div>
           </div>
-          {snapshot.isSampleData || loadState !== 'loaded' ? <div className="notice">Sample mode is active. Run <code>npm run collect</code> locally to publish the real scanner snapshot.</div> : null}
+          <details className="home-deep"><summary><span>See the original developer workflow</span><small>Recorded CLI demonstration from July 2026; desktop installation is now available.</small></summary><TerminalDemo /><SiteTour /></details>
         </section>
 
         <HowItWorks />
@@ -700,11 +699,12 @@ export default function App() {
 
         <section className="example-intro" id="example">
           <div className="section-kicker"><span /> A LIVE, SIGNED PROFILE</div>
-          <h2>See it working — on real, measured data.</h2>
-          <p>This is the operator&apos;s own profile, generated by the collector and signed on-device. It isn&apos;t a mockup. Open <a href={href({ name: 'member', handle: 'bryan' })}>the verifiable version</a> to watch your browser re-check the signature, or <a href="./data/latest.json" target="_blank" rel="noopener noreferrer">read the raw snapshot</a>.</p>
+          <h2>Explore a real example profile.</h2>
+          <p>Explore the operator&apos;s published record and check its signature in your browser. <a href={href({ name: 'member', handle: 'bryan' })}>Open the full profile</a>. A valid signature confirms record integrity, not expertise or the honesty of the source logs.</p>
         </section>
 
-        {snapshot.profile ? <ExampleProfileCard snapshot={snapshot} /> : null}
+        {showExample&&snapshot.profile ? <ExampleProfileCard snapshot={snapshot} verified={verified} /> : <p role="status" className="muted">{loadState==='loading'?'Loading the example record…':'The example summary is unavailable. Open the published profile directly.'}</p>}
+        {showExample&&<>
 
         {/*
           These are the operator's own dashboards. They're real and worth keeping
@@ -795,6 +795,7 @@ export default function App() {
         </details>
   
         {snapshot.warnings.length ? <section className="panel warnings"><div className="section-kicker"><span /> SAFE WARNINGS</div><ul>{snapshot.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul></section> : null}
+        </>}
         </>
       )}
       </main>
@@ -803,7 +804,7 @@ export default function App() {
       {/* Thumb-friendly primary action on small screens. Hidden on join (already the goal). */}
       {showMobileCta ? (
         <div className="mobile-cta-bar" role="region" aria-label="Quick actions">
-          <a className="btn btn-primary" href={href({ name: 'join' })}>Add your profile</a>
+          <a className="btn btn-primary" href={href({ name: 'join' })}>Get Ledger</a>
           <a className="btn btn-secondary" href={href({ name: 'directory' })}>Browse people</a>
         </div>
       ) : null}
