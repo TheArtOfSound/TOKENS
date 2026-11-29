@@ -37,17 +37,17 @@ function save(file:string,value:unknown){
 }
 const home=homedir();
 const roots:Partial<Record<SourceKey,string[]>>={
-  claude:[path.join(home,'.claude','projects')],
-  codex:[path.join(process.env.CODEX_HOME||path.join(home,'.codex'),'sessions')],
+  claude:[process.env.TOKENS_CLAUDE_DIR||path.join(home,'.claude','projects')],
+  codex:[process.env.TOKENS_CODEX_DIR||path.join(home,'.codex','sessions')],
   grok:[process.env.TOKENS_GROK_DIR||path.join(home,'.grok','sessions')],
-  kimi:[path.join(home,'.kimi','sessions'),path.join(home,'.kimi-code','sessions')],
+  kimi:process.env.TOKENS_KIMI_DIR?.split(',').map(s=>s.trim()).filter(Boolean)||[path.join(home,'.kimi','sessions'),path.join(home,'.kimi-code','sessions')],
 };
 const disclosures=SOURCE_DISCLOSURES.filter(s=>s.key!=='imported');
 function getState(){
   const {config}=loadConsent();
   const profile=read(profileFile)||{};
   const s=read(snapshotFile);
-  const valid=!!s&&s.isSampleData===false&&verifySnapshot(s).valid;
+  const valid=!!s&&s.isSampleData===false&&verifySnapshot(s).valid&&matchesConsent(s,config);
   return {profile:{displayName:profile.displayName||'',handle:profile.handle||''},
     sources:disclosures.map(d=>({key:d.key,name:d.name,reads:d.reads,extracts:d.extracts,discards:d.discards,network:d.networkAccess,
       detected: d.key!=='imported'&&Boolean(roots[d.key]?.some(p=>existsSync(p))),
@@ -73,9 +73,15 @@ async function remote(route:string,method='GET',data?:unknown,secret?:string){
   if(!r.ok)throw new Error(typeof result?.error?.message==='string'?result.error.message:'Ledger service unavailable ('+r.status+').');
   return result;
 }
+function matchesConsent(s:any,config:ReturnType<typeof loadConsent>['config']){
+  if(config.createdBy!=='user')return false;
+  const disabled=disclosures.filter(d=>d.key!=='imported'&&config.sources[d.key]!==true).map(d=>d.key);
+  const actual=Array.isArray(s.privacy?.sourcesDisabled)?s.privacy.sourcesDisabled:[];
+  return disabled.every(k=>actual.includes(k))&&Object.keys(s.providers||{}).every(k=>!disabled.includes(k as SourceKey));
+}
 function snapshot(){
   const s=read(snapshotFile);
-  if(!s||s.isSampleData!==false||!verifySnapshot(s).valid)throw new Error('Measure a valid signed record first.');
+  if(!s||s.isSampleData!==false||!verifySnapshot(s).valid||!matchesConsent(s,loadConsent().config))throw new Error('Measure a valid signed record under your current source permissions first.');
   return s;
 }
 function measure(data:any){
@@ -92,6 +98,7 @@ function measure(data:any){
   config.createdBy='user';
   config.fields.qiraProjects=config.sources.projectScan;
   // This graphical workflow never activates the legacy publication route.
+  delete config.directoryListing;
   saveConsentOrThrow(config);
   stopRefresh();
   launchCollection();
@@ -158,7 +165,7 @@ function launchCollection(){
   child.once('error',()=>{job={state:'error',message:'Could not start the collector.'};});
   child.once('close',async code=>{
     const s=read(snapshotFile);
-    if(code===0&&s&&s.isSampleData===false&&verifySnapshot(s).valid){
+    if(code===0&&s&&s.isSampleData===false&&verifySnapshot(s).valid&&matchesConsent(s,loadConsent().config)){
       if(publicRefresh){job={state:'running',message:'Checking public update permission…'};await syncPublic();}
       job={state:'ready',message:'Signed activity record ready.'};
     }else{job={state:'error',message:'Measurement did not finish. Check source permissions and try again. Existing records may still be present.'};}

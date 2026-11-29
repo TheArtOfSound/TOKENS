@@ -24,4 +24,27 @@ try{
   assert.ok(!raw.includes('PRIVATE_FIXTURE_MUST_NOT_PUBLISH'));
   assert.equal(await verifyHostedSnapshot(snapshot),true,'Edge must accept fresh collector-produced evidence');
   console.log('Fresh collector-produced fixture accepted by hosted validation; raw content excluded.');
+  // Collect two providers, then disable one without deleting historical data.
+  const codex=path.join(root,'synthetic-codex');mkdirSync(codex,{recursive:true});
+  writeFileSync(path.join(codex,'session.jsonl'),[
+    {timestamp:new Date().toISOString(),type:'turn_context',payload:{model:'gpt-5-codex'}},
+    {timestamp:new Date().toISOString(),type:'event_msg',payload:{type:'token_count',info:{last_token_usage:{input_tokens:200,cached_input_tokens:50,output_tokens:40}}}}
+  ].map(x=>JSON.stringify(x)).join('\n')+'\n');
+  const consentPath=path.join(root,'profile','consent.json');
+  const config=JSON.parse(readFileSync(consentPath,'utf8'));
+  config.sources.codex=true;writeFileSync(consentPath,JSON.stringify(config));
+  const nextEnv={...env,TOKENS_CODEX_DIR:codex};
+  execFileSync(runtime,[entry,'collect'],{cwd:root,env:nextEnv,stdio:'inherit',timeout:120000});
+  const both=JSON.parse(readFileSync(path.join(root,'public','data','latest.json'),'utf8'));
+  assert.equal(both.measurement.exactTotalTokens,390);
+  config.sources.claude=false;writeFileSync(consentPath,JSON.stringify(config));
+  execFileSync(runtime,[entry,'collect'],{cwd:root,env:nextEnv,stdio:'inherit',timeout:120000});
+  const scoped=JSON.parse(readFileSync(path.join(root,'public','data','latest.json'),'utf8'));
+  assert.equal(scoped.measurement.exactTotalTokens,240);
+  assert.deepEqual(Object.keys(scoped.providers),['codex']);
+  assert.ok(scoped.daily.every(d=>d.provider==='codex'));
+  assert.ok(scoped.telemetry?.hierarchy.every(d=>d.provider==='codex'));
+  assert.ok(scoped.privacy.sourcesDisabled.includes('claude'));
+  assert.equal(await verifyHostedSnapshot(scoped),true);
+  console.log('Disabled historical source excluded from daily, totals, and telemetry.');
 }finally{rmSync(root,{recursive:true,force:true});}

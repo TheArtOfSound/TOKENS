@@ -274,9 +274,10 @@ function main(): void {
   // ccusage still runs for agents with no ledger rows (Gemini, Copilot, Kimi
   // when wire.jsonl is empty, …) so multi-provider totals stay complete.
   console.log('Collect: reading event ledger…');
+  const enabledProviders = Object.entries(consent.sources).filter(([key,enabled])=>key!=='projectScan'&&enabled===true).map(([key])=>key);
   const ledgerData = process.env.TOKENS_SOURCE === 'ccusage'
     ? { rows: [], warnings: ['Forced ccusage source via TOKENS_SOURCE=ccusage.'], eventCount: 0, providerConfidence: {}, imported: [] }
-    : readLedgerDaily();
+    : readLedgerDaily(undefined,enabledProviders);
   if (ledgerData.rows.length) {
     console.log(`Sourcing from event ledger: ${ledgerData.eventCount} events, ${ledgerData.rows.length} day-rows.`);
   } else {
@@ -365,7 +366,7 @@ function main(): void {
 
   draft.consent = consent;
   draft.imported = ledgerData.imported;
-  syncRegistryEntry(readProfileConfig(), draft.generatedAt);
+  if(process.env.LEDGER_BUNDLED!=='1') syncRegistryEntry(readProfileConfig(), draft.generatedAt);
   const ccusageOnly = daily.some((row) => !ledgerProviders.has(row.provider));
   draft.sourceOfTruth =
     ledgerData.rows.length && ccusageOnly
@@ -390,7 +391,7 @@ function main(): void {
     try {
       const ledger = new Ledger();
       try {
-        const telemetry = deriveTelemetry(ledger);
+        const telemetry = deriveTelemetry(ledger,enabledProviders);
         if (telemetry && telemetry.totalEvents > 0) draft.telemetry = telemetry;
       } finally {
         ledger.close();
@@ -415,7 +416,7 @@ function main(): void {
 
   // No-clobber: never replace good published data with an empty snapshot caused
   // by a transient ccusage failure.
-  if (daily.length === 0 && existing && Array.isArray(existing.daily) && existing.daily.length > 0) {
+  if (daily.length === 0 && existing && Array.isArray(existing.daily) && existing.daily.length > 0 && process.env.LEDGER_BUNDLED!=='1') {
     console.warn('All usage sources returned no rows; keeping the existing snapshot (no clobber).');
     console.warn(`Warnings: ${draft.warnings.join(' | ') || 'none'}`);
     return;

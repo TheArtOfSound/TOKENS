@@ -210,9 +210,9 @@ function medianSorted(sorted: number[]): number | null {
 }
 
 /** Fast path: SQL aggregates — safe on large ledgers. */
-export function deriveTelemetry(ledger: Ledger | null): TelemetryBlock | null {
+export function deriveTelemetry(ledger: Ledger | null, enabledProviders?: readonly string[]): TelemetryBlock | null {
   if (!ledger) return null;
-  const summary = ledger.telemetrySummary();
+  const summary = ledger.telemetrySummary(enabledProviders);
   if (!summary.totalEvents) return null;
   const counts = summary.sessionEventCounts;
   return {

@@ -275,7 +275,21 @@ export class Ledger {
    * Imported data is deliberately excluded so it can never inflate the published
    * measured totals — it is surfaced separately via importedSources().
    */
-  dailyTotals(): Array<{
+  /** Restrict all public aggregations to the explicitly enabled provider set.
+   * Only canonical provider slugs can become SQL literals; an empty set matches nothing.
+   * Undefined is reserved for historical internal callers requesting all local events.
+   */
+  private providerScope(providers?: readonly string[]): string {
+    if (providers === undefined) return '';
+    const allowed = [...new Set(providers)].filter(p => /^[a-z][a-z0-9_-]{0,39}$/.test(p));
+    return allowed.length ? 'AND provider IN (' + allowed.map(p => "'" + p + "'").join(',') + ')' : 'AND 1=0';
+  }
+
+  modelsByProvider(providers?: readonly string[]): Array<{provider:string;model:string}> {
+    return this.db.prepare(`SELECT DISTINCT provider, model FROM events WHERE origin = 'local_log' ${this.providerScope(providers)} AND model IS NOT NULL ORDER BY provider, model`).all() as Array<{provider:string;model:string}>;
+  }
+
+  dailyTotals(providers?: readonly string[]): Array<{
     date: string; provider: string; inputTokens: number; outputTokens: number;
     cacheCreationTokens: number; cacheReadTokens: number; totalTokens: number; eventCount: number;
   }> {
@@ -285,7 +299,7 @@ export class Ledger {
                SUM(input_tokens) AS inputTokens, SUM(output_tokens) AS outputTokens,
                SUM(cache_creation_tokens) AS cacheCreationTokens, SUM(cache_read_tokens) AS cacheReadTokens,
                SUM(total_tokens) AS totalTokens, COUNT(*) AS eventCount
-        FROM events WHERE origin = 'local_log' GROUP BY date, provider ORDER BY date ASC
+        FROM events WHERE origin = 'local_log' ${this.providerScope(providers)} GROUP BY date, provider ORDER BY date ASC
       `)
       .all() as never;
   }
@@ -308,7 +322,7 @@ export class Ledger {
    * session_pseudonym is used only inside SQLite (counts / timing) and is never
    * returned as a value that could be published.
    */
-  telemetrySummary(): {
+  telemetrySummary(providers?: readonly string[]): {
     totalEvents: number;
     eventsWithoutSession: number;
     distinctSessions: number;
@@ -323,19 +337,19 @@ export class Ledger {
     medianInterEventSeconds: number | null;
   } {
     const totalEvents = Number(
-      (this.db.prepare("SELECT COUNT(*) AS n FROM events WHERE origin = 'local_log'").get() as { n: number }).n,
+      (this.db.prepare(`SELECT COUNT(*) AS n FROM events WHERE origin = 'local_log' ${this.providerScope(providers)}`).get() as { n: number }).n,
     );
     const eventsWithoutSession = Number(
       (this.db
         .prepare(
-          "SELECT COUNT(*) AS n FROM events WHERE origin = 'local_log' AND (session_pseudonym IS NULL OR session_pseudonym = '')",
+          `SELECT COUNT(*) AS n FROM events WHERE origin = 'local_log' ${this.providerScope(providers)} AND (session_pseudonym IS NULL OR session_pseudonym = '')`,
         )
         .get() as { n: number }).n,
     );
     const distinctSessions = Number(
       (this.db
         .prepare(
-          "SELECT COUNT(DISTINCT session_pseudonym) AS n FROM events WHERE origin = 'local_log' AND session_pseudonym IS NOT NULL AND session_pseudonym != ''",
+          `SELECT COUNT(DISTINCT session_pseudonym) AS n FROM events WHERE origin = 'local_log' ${this.providerScope(providers)} AND session_pseudonym IS NOT NULL AND session_pseudonym != ''`,
         )
         .get() as { n: number }).n,
     );
@@ -347,7 +361,7 @@ export class Ledger {
                 COUNT(*) AS events,
                 COUNT(DISTINCT CASE WHEN session_pseudonym IS NOT NULL AND session_pseudonym != '' THEN session_pseudonym END) AS sessions,
                 COALESCE(SUM(total_tokens), 0) AS totalTokens
-         FROM events WHERE origin = 'local_log'
+         FROM events WHERE origin = 'local_log' ${this.providerScope(providers)}
          GROUP BY provider, model
          ORDER BY events DESC`,
       )
@@ -368,7 +382,7 @@ export class Ledger {
       .prepare(
         `SELECT provider,
                 COUNT(DISTINCT CASE WHEN session_pseudonym IS NOT NULL AND session_pseudonym != '' THEN session_pseudonym END) AS sessions
-         FROM events WHERE origin = 'local_log'
+         FROM events WHERE origin = 'local_log' ${this.providerScope(providers)}
          GROUP BY provider`,
       )
       .all() as Array<Record<string, unknown>>;
@@ -411,7 +425,7 @@ export class Ledger {
       this.db
         .prepare(
           `SELECT COUNT(*) AS n FROM events
-           WHERE origin = 'local_log' AND session_pseudonym IS NOT NULL AND session_pseudonym != ''
+           WHERE origin = 'local_log' ${this.providerScope(providers)} AND session_pseudonym IS NOT NULL AND session_pseudonym != ''
            GROUP BY session_pseudonym
            ORDER BY n ASC`,
         )
@@ -426,7 +440,7 @@ export class Ledger {
         this.db
           .prepare(
             `SELECT session_pseudonym AS s FROM events
-             WHERE origin = 'local_log' AND session_pseudonym IS NOT NULL AND session_pseudonym != ''
+             WHERE origin = 'local_log' ${this.providerScope(providers)} AND session_pseudonym IS NOT NULL AND session_pseudonym != ''
              GROUP BY session_pseudonym
              ORDER BY COUNT(*) DESC
              LIMIT 12`,
@@ -436,7 +450,7 @@ export class Ledger {
       const gaps: number[] = [];
       const timesStmt = this.db.prepare(
         `SELECT occurred_at AS t FROM events
-         WHERE origin = 'local_log' AND session_pseudonym = ?
+         WHERE origin = 'local_log' ${this.providerScope(providers)} AND session_pseudonym = ?
          ORDER BY occurred_at ASC
          LIMIT 400`,
       );
