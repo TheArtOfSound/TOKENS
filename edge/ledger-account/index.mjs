@@ -1,6 +1,7 @@
 // Captured production ledger-account bundle, extended on an isolated branch.
 // No secret values included. Do not deploy before staged migration and tests.
 import { handlePairing } from "./pairing.mjs";
+import { handlePublication } from "./publication.mjs";
 var __defProp = Object.defineProperty;
 var __name = (target, value) => __defProp(target, "name", { value, configurable: true });
 
@@ -270,11 +271,12 @@ async function handleUpdate(request, env) {
     return json({ error: "handle_taken", message: "That Ledger handle is already owned." }, 409);
   }
   try {
-    await env.DB.prepare("UPDATE ledger_accounts SET handle = ?, updated_at = ? WHERE oort_user_id = ?").bind(handle, (/* @__PURE__ */ new Date()).toISOString(), account.oort_user_id).run();
+    await env.DB.prepare("UPDATE ledger_accounts SET handle = ?, updated_at = ? WHERE oort_user_id = ? AND NOT EXISTS (SELECT 1 FROM ledger_hosted_snapshots WHERE user_id = ledger_accounts.oort_user_id)").bind(handle, (/* @__PURE__ */ new Date()).toISOString(), account.oort_user_id).run();
   } catch {
     return json({ error: "handle_taken", message: "That Ledger handle is already owned." }, 409);
   }
   const updated = await accountByUser(env, account.oort_user_id);
+  if (updated.handle !== handle) return json({ error: "unpublish_first", message: "Withdraw your hosted profile before changing its handle." }, 409);
   return json({ account: accountJson(updated) });
 }
 __name(handleUpdate, "handleUpdate");
@@ -283,6 +285,7 @@ async function handleDelete(request, env) {
   const account = await resolveSession(request, env);
   if (!account) return json({ error: "sign_in_required" }, 401);
   await env.DB.batch([
+    env.DB.prepare("DELETE FROM ledger_hosted_snapshots WHERE user_id = ?").bind(account.oort_user_id),
     env.DB.prepare("DELETE FROM ledger_paired_devices WHERE user_id = ?").bind(account.oort_user_id),
     env.DB.prepare("DELETE FROM ledger_device_pairings WHERE approved_user_id = ?").bind(account.oort_user_id),
     env.DB.prepare("DELETE FROM ledger_accounts WHERE oort_user_id = ?").bind(account.oort_user_id)
@@ -290,7 +293,7 @@ async function handleDelete(request, env) {
   return json(
     {
       ok: true,
-      note: "The Ledger account link was deleted. Public snapshots and git history are separate and were not deleted."
+      note: "The Ledger account link was deleted. Managed snapshots and device connections were deleted. Legacy public snapshots and git history are separate and were not deleted."
     },
     200,
     { "set-cookie": clearSessionCookie() }
@@ -300,6 +303,10 @@ __name(handleDelete, "handleDelete");
 var index_default = {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.pathname.startsWith("/api/publish/v1/")) {
+      try { return await handlePublication(request, env, resolveSession); }
+      catch { return json({ error: { code: "UNAVAILABLE", message: "Publication service unavailable. Your local evidence remains intact." } }, 503); }
+    }
     if (url.pathname.startsWith("/api/device-pair/")) {
       try { return await handlePairing(request, env, resolveSession); }
       catch { return json({ error: "pairing_unavailable" }, 503); }
