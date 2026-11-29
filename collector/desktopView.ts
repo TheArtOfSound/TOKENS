@@ -21,7 +21,9 @@ const HTML = `
 `;
 const JS = `
 'use strict';
-const token=location.hash.slice(1);
+const fromLauncher=location.hash.slice(1);
+let token='';
+try{if(/^[a-f0-9]{64}$/.test(fromLauncher))sessionStorage.setItem('ledger-session',fromLauncher);token=sessionStorage.getItem('ledger-session')||fromLauncher;}catch{token=fromLauncher;}
 history.replaceState(null,'',location.pathname);
 const el=id=>document.getElementById(id);
 let reviewed=null, timer=null, initialized=false;
@@ -65,6 +67,6 @@ bind('pair',async()=>{const p=await api('pair/start',{});el('key').textContent=p
 bind('claim',async()=>{const p=await api('pair/claim',{});text('pair-status',p.status==='paired'?'Device connected.':'Approval pending.');await refresh();});
 bind('review',async()=>{reviewed=await api('review',{});text('public-handle','Public handle: @'+reviewed.handle);text('payload',JSON.stringify(reviewed.snapshot,null,2));el('publish-consent').checked=false;el('review-info').hidden=false;});
 bind('publish',async()=>{if(!reviewed||!el('publish-consent').checked)throw new Error('Review and explicitly approve the snapshot.');const r=await api('publish',{handle:reviewed.handle,digest:reviewed.digest,consent:true});text('publication','Published and verified.');el('profile-link').href=r.url;el('profile-link').hidden=false;el('review-info').hidden=true;reviewed=null;});
-bind('quit',async()=>{await api('quit',{});clearInterval(timer);document.querySelector('main').textContent='Ledger session closed. Your records remain on this device.';});
+bind('quit',async()=>{await api('quit',{});clearInterval(timer);try{sessionStorage.removeItem('ledger-session');}catch{}document.querySelector('main').textContent='Ledger session closed. Your records remain on this device.';});
 if(!/^[a-f0-9]{64}$/.test(token))showError(new Error('Open Ledger from its launcher to start a private session.'));else {refresh().catch(showError);timer=setInterval(()=>refresh().catch(()=>{}),2000);}
 `;
