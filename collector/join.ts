@@ -100,9 +100,9 @@ async function configureProfile(rl: ReturnType<typeof createInterface>): Promise
 
   const displayName = await ask(rl, 'Display name or pseudonym', existing.displayName ?? '', true);
   let handle = '';
-  while (!handle) {
+  while (!/^[a-z0-9][a-z0-9-]{1,38}$/.test(handle)) {
     handle = deriveHandle(await ask(rl, 'Public handle', existing.handle ?? deriveHandle(displayName), true));
-    if (!handle) console.log('Use at least one letter or number.');
+    if (!/^[a-z0-9][a-z0-9-]{1,38}$/.test(handle)) console.log('Use 2–39 letters, numbers or hyphens.');
   }
 
   const profile: Profile = {
@@ -145,7 +145,7 @@ async function configureSources(rl: ReturnType<typeof createInterface>): Promise
   const config = loaded.config;
   const needsConsent = loaded.created || config.createdBy !== 'user';
   if (needsConsent) {
-    for (const source of SOURCE_DISCLOSURES) config.sources[source.key] = false;
+    for (const source of SOURCE_DISCLOSURES) if (source.key !== 'imported') config.sources[source.key] = false;
     saveConsentOrThrow(config);
   }
 
@@ -158,7 +158,7 @@ async function configureSources(rl: ReturnType<typeof createInterface>): Promise
     grok: [process.env.TOKENS_GROK_DIR || path.join(home, '.grok', 'sessions')],
     kimi: [...(process.env.TOKENS_KIMI_DIR || process.env.KIMI_DATA_DIR || '').split(',').map(s => s.trim()).filter(Boolean), path.join(home, '.kimi', 'sessions'), path.join(home, '.kimi-code', 'sessions')],
   };
-  const detected = SOURCE_DISCLOSURES.filter(s => roots[s.key]?.some(p => existsSync(p)));
+  const detected = SOURCE_DISCLOSURES.filter((s): s is typeof s & { key: SourceKey } => s.key !== 'imported' && Boolean(roots[s.key]?.some(p => existsSync(p))));
   const active = SOURCE_DISCLOSURES.filter(s => s.key !== 'imported' && config.sources[s.key]);
   console.log('\nActivity sources (no log contents have been read yet).');
   console.log('Detected local folders: ' + (detected.map(s => s.name).join(', ') || 'none'));
@@ -200,7 +200,7 @@ async function main(): Promise<void> {
     console.error('npm run join requires an interactive terminal.');
     process.exit(1);
   }
-  if (!existsSync(path.join(ROOT, 'package.json'))) {
+  if (process.env.LEDGER_BUNDLED !== '1' && !existsSync(path.join(ROOT, 'package.json'))) {
     console.error('Run this command from the TOKENS directory.');
     process.exit(1);
   }
