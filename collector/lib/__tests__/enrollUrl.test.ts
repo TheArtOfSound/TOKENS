@@ -37,6 +37,8 @@ describe('enrollment never points a member at someone else’s snapshot', () => 
 
   it('sends the current blob sha when updating an existing snapshot', () => {
     // A PUT without it is rejected by the API; overwriting blindly loses history.
-    expect(SRC).toMatch(/sha \? \['-f', `sha=\$\{sha\}`\] : \[\]/);
+    expect(SRC).toMatch(/\.\.\.\(sha\s*\?\s*\{\s*sha\s*\}\s*:\s*\{\s*\}\)/);
+    expect(SRC).toMatch(/'--input',\s*'-'/);
+    expect(SRC).toMatch(/input:\s*JSON\.stringify\(body\)/);
   });
 });
