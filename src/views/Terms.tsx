@@ -25,7 +25,7 @@ export function Terms() {
         <li>An MIT-licensed collector you run on your own machine.</li>
         <li>An optional Ledger account whose ownership is bound to your signed-in Oort account.</li>
         <li>A static site that reads publicly published snapshots and verifies their signatures in your browser.</li>
-        <li>A registry — a list of pointers to member-hosted snapshots. We host the list, not the data.</li>
+        <li>A public directory of member-hosted snapshots and explicitly published Ledger-hosted signed snapshots.</li>
       </ul>
 
       <h2>What we do not provide</h2>
@@ -46,10 +46,7 @@ export function Terms() {
 
       <h2>Removal from the directory</h2>
       <p>
-        You can delete the Oort-to-Ledger account link separately from public publication. You can remove
-        yourself from the directory by deleting your registry entry or no longer hosting your snapshot. We may
-        remove an entry that impersonates someone, appears fabricated, is unreachable for a long period, or is
-        unlawful. Account deletion does not remove public snapshots or historical registry commits.
+        You can withdraw a managed public record through your account, or remove a legacy registry entry and stop hosting its snapshot. Account deletion removes managed records and paired devices, but does not remove historical registry commits or third-party copies. We may remove an entry that impersonates someone, appears fabricated, is unreachable for a long period, or is unlawful.
       </p>
 
       <h2>For employers and recruiters</h2>
