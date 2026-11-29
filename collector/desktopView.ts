@@ -12,7 +12,7 @@ const HTML = `
 <header><div class="brand">Ledger<span class="muted">.</span></div><span class="eyebrow">Local workspace</span></header>
 <main>
 <div class="eyebrow">Your work, your record</div><h1>See the work behind your AI usage.</h1><p>Measure activity on this device. Review the record before choosing whether to make it public.</p>
-<section id="setup"><h2>01 / Set up your record</h2><div class="fields"><label class="field">Display name or pseudonym<input id="name" maxlength="60" autocomplete="off"></label><label class="field">Handle<input id="handle" maxlength="39" autocomplete="off"></label></div><h3>Activity sources</h3><p>Detected folders are shown below. No log contents are read until you approve measurement.</p><div id="sources"></div><label class="consent"><input type="checkbox" id="allow"><span>I authorize local measurement of the selected sources. This does not authorize publication.</span></label><button id="measure">Measure my activity</button><p id="status" role="status"></p></section>
+<section id="setup"><h2>01 / Set up your record</h2><div class="fields"><label class="field">Display name or pseudonym<input id="name" maxlength="60" autocomplete="off"></label><label class="field">Handle<input id="handle" maxlength="39" autocomplete="off"></label></div><h3>Activity sources</h3><p>Detected folders are shown below. No log contents are read until you approve measurement.</p><p id="source-summary" role="status"></p><div id="sources"></div><details id="extra-sources"><summary>Other integrations and optional project scan</summary><p>Some integrations require ccusage. Select only tools you use. Project scanning is optional and not needed for token measurement.</p><div id="optional-sources"></div></details><label class="consent"><input type="checkbox" id="allow"><span>I authorize local measurement of the selected sources. This does not authorize publication.</span></label><button id="measure">Measure my activity</button><p id="status" role="status"></p></section>
 <section id="activity" hidden><div class="eyebrow">Private · on this device</div><h2>02 / Your activity</h2><div class="metrics"><div class="metric"><span class="muted">Reported tokens incl. cache</span><strong id="tokens"></strong></div><div class="metric"><span class="muted">Active days</span><strong id="days"></strong></div></div><p id="providers"></p><p id="measured"></p><p>Signature verified locally. Token volume does not establish expertise, productivity or identity.</p><label class="consent"><input type="checkbox" id="refresh-consent"><span>Allow Ledger to refresh these approved local sources every 30 minutes while this application runs. Public updates require separate permission.</span></label><button id="enable-refresh" class="secondary">Enable local refresh</button> <button id="stop-refresh" class="secondary" hidden>Stop local refresh</button><p id="refresh-status" role="status"></p></section>
 <section id="connect" hidden><h2>03 / Optional account connection</h2><p>Connect a Qira account to publish later. Pairing alone does not upload your activity.</p><button id="pair" class="secondary">Connect device</button><div id="pair-info" hidden><p>Compare your device key <code id="key"></code> with the browser approval screen.</p><a id="pair-link" class="action" target="_blank" rel="noopener noreferrer">Open account approval</a> <button id="claim" class="secondary">Check approval</button></div><p id="pair-status" role="status"></p></section>
 <section id="public" hidden><h2>04 / Optional public profile</h2><p>Only publish if you want this record publicly searchable. Third parties may archive copies.</p><button id="review" class="secondary">Review exact public record</button><div id="review-info" hidden><p id="public-handle"></p><pre id="payload" tabindex="0"></pre><label class="consent"><input id="publish-consent" type="checkbox"><span>I reviewed this exact snapshot and consent to its public publication.</span></label><button id="publish">Publish my profile</button></div><p id="publication" role="status"></p><div id="sync-controls" hidden><h3>Optional public refresh</h3><p><a href="https://ledger.imagineqira.com/account" target="_blank" rel="noopener noreferrer">Manage public update permission in your account</a>. The current approved public record can receive future measurements; changed scope requires review.</p><label class="consent"><input type="checkbox" id="sync-consent"><span>Allow this session to update my existing public profile automatically.</span></label><button id="enable-sync" class="secondary">Enable public updates</button> <button id="stop-sync" class="secondary" hidden>Stop public updates</button><p id="sync-status" role="status"></p></div><a id="profile-link" hidden target="_blank" rel="noopener noreferrer">Open public profile</a></section>
@@ -21,8 +21,8 @@ const HTML = `
 `;
 const JS = `
 'use strict';
-const token=location.hash.slice(1);
-history.replaceState(null,'',location.pathname);
+const token=location.hash.slice(1)||sessionStorage.getItem('ledger-local-session')||'';
+if(/^[a-f0-9]{64}$/.test(token)){sessionStorage.setItem('ledger-local-session',token);history.replaceState(null,'',location.pathname);}
 const el=id=>document.getElementById(id);
 let reviewed=null, timer=null, initialized=false;
 async function api(route,data){
@@ -35,14 +35,19 @@ function bind(id,fn){el(id).addEventListener('click',async()=>{el('error').textC
 function populate(s){
   if(!initialized){
     el('name').value=s.profile.displayName;el('handle').value=s.profile.handle;
+    let detected=0; const fresh=!s.profile.handle;
     for(const source of [...s.sources].sort((a,b)=>Number(b.detected)-Number(a.detected))){
+      if(source.detected)detected++;
       const item=document.createElement('div');item.className='source';
-      const label=document.createElement('label'),check=document.createElement('input');check.type='checkbox';check.value=source.key;check.checked=source.enabled;check.className='source-check';
+      const label=document.createElement('label'),check=document.createElement('input');check.type='checkbox';check.value=source.key;check.checked=source.enabled||(fresh&&source.detected);check.className='source-check';
       const title=document.createElement('span');title.textContent=source.name;
       const mark=document.createElement('small');mark.textContent=source.detected?'Detected':'Optional';label.append(check,title,mark);
       const details=document.createElement('details'),summary=document.createElement('summary');summary.textContent='What Ledger reads';const p=document.createElement('p');p.textContent=source.reads+' | Extracts: '+source.extracts.join(', ')+' | Discards: '+source.discards.join(', ')+' | Network: '+source.network;
-      details.append(summary,p);item.append(label,details);el('sources').append(item);
-    }initialized=true;
+      details.append(summary,p);item.append(label,details);el(source.detected||source.enabled?'sources':'optional-sources').append(item);
+    }
+    text('source-summary',detected?detected+' supported local source'+(detected===1?'':'s')+' detected. Review the selection below.':'No native source folders detected. Expand other integrations to choose a supported tool.');
+    if(!detected&&!s.sources.some(x=>x.enabled))el('extra-sources').open=true;
+    initialized=true;
   }
   text('status',s.job.message);el('measure').disabled=s.job.state==='running';
   el('activity').hidden=!s.snapshot;el('connect').hidden=!s.snapshot;el('public').hidden=!s.snapshot||!s.paired;
@@ -54,6 +59,8 @@ function populate(s){
   if(s.paired){el('pair').textContent='Reconnect device';text('pair-status','Device credential saved. Review your record to check account access.');}
 }
 async function refresh(){populate(await api('state'));}
+let customHandle=false;el('handle').addEventListener('input',()=>{customHandle=true;});
+el('name').addEventListener('input',()=>{if(!customHandle)el('handle').value=el('name').value.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,39);});
 bind('measure',async()=>{reviewed=null;el('review-info').hidden=true;await api('measure',{name:el('name').value,handle:el('handle').value,sources:[...document.querySelectorAll('.source-check:checked')].map(x=>x.value),consent:el('allow').checked});await refresh();});
 bind('enable-sync',async()=>{await api('public-refresh',{enabled:true,consent:el('sync-consent').checked});await refresh();});
 bind('stop-sync',async()=>{await api('public-refresh',{enabled:false});el('sync-consent').checked=false;await refresh();});
@@ -63,6 +70,6 @@ bind('pair',async()=>{const p=await api('pair/start',{});el('key').textContent=p
 bind('claim',async()=>{const p=await api('pair/claim',{});text('pair-status',p.status==='paired'?'Device connected.':'Approval pending.');await refresh();});
 bind('review',async()=>{reviewed=await api('review',{});text('public-handle','Public handle: @'+reviewed.handle);text('payload',JSON.stringify(reviewed.snapshot,null,2));el('publish-consent').checked=false;el('review-info').hidden=false;});
 bind('publish',async()=>{if(!reviewed||!el('publish-consent').checked)throw new Error('Review and explicitly approve the snapshot.');const r=await api('publish',{handle:reviewed.handle,digest:reviewed.digest,consent:true});text('publication','Published and verified.');el('profile-link').href=r.url;el('profile-link').hidden=false;el('review-info').hidden=true;reviewed=null;});
-bind('quit',async()=>{await api('quit',{});clearInterval(timer);document.querySelector('main').textContent='Ledger session closed. Your records remain on this device.';});
+bind('quit',async()=>{await api('quit',{});clearInterval(timer);sessionStorage.removeItem('ledger-local-session');document.querySelector('main').textContent='Ledger session closed. Your records remain on this device.';});
 if(!/^[a-f0-9]{64}$/.test(token))showError(new Error('Open Ledger from its launcher to start a private session.'));else {refresh().catch(showError);timer=setInterval(()=>refresh().catch(()=>{}),2000);}
 `;
