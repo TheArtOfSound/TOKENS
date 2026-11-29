@@ -60,7 +60,7 @@ try{
     const usedKb=Number(execFileSync('du',['-sk',stage],{encoding:'utf8'}).trim().split(/\s+/)[0]);
     if(!Number.isFinite(usedKb)||usedKb<=0)throw Error('Cannot measure staged application.');
     const imageMiB=Math.max(256,Math.ceil(usedKb/1024*1.5)+64);
-    run('hdiutil',['create','-size',imageMiB+'m','-fs','HFS+','-volname','Ledger','-format','UDRW',stagingDmg]);
+    run('hdiutil',['create','-size',imageMiB+'m','-fs','HFS+','-volname','Ledger',stagingDmg]);
     run('hdiutil',['attach',stagingDmg,'-nobrowse','-mountpoint',stagingMount]);
     try{
       run('ditto',[app,path.join(stagingMount,'Ledger.app')]);
