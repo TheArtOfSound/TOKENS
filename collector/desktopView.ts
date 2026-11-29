@@ -55,7 +55,7 @@ function populate(s){
   el('background').hidden=!s.snapshot&&!s.background.configured;
   el('enable-background').hidden=s.background.enabled||!s.snapshot;
   el('stop-background').hidden=!s.background.configured;
-  text('background-status',(s.background.enabled?'Permission active · OS schedule configured':s.background.configured?'Paused: current settings differ from approval.':'Persistent measurement is off.')+(s.background.last?' · Last state: '+s.background.last.state+' at '+new Date(s.background.last.at).toLocaleString():''));
+  text('background-status',(s.background.enabled?'Permission active · OS schedule configured':s.background.cleanupPending?'Permission revoked · schedule cleanup not confirmed':s.background.configured?'Paused: current settings differ from approval.':'Persistent measurement is off.')+(s.background.last?' · Last state: '+s.background.last.state+' at '+new Date(s.background.last.at).toLocaleString():''));
   el('sync-controls').hidden=!s.autoRefresh||!s.paired;
   el('enable-sync').hidden=s.publicRefresh;el('stop-sync').hidden=!s.publicRefresh;text('sync-status',s.syncMessage);
   el('enable-refresh').hidden=s.autoRefresh;el('stop-refresh').hidden=!s.autoRefresh;
