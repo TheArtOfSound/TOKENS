@@ -28,6 +28,12 @@ try {
   assert.equal(state.status,200);
   const data=await state.json();
   assert.equal(data.snapshot,null);
+  assert.equal(data.release,'v0.2.0-portable.6');
+  assert.equal(data.canRefresh,false);
+  assert.equal(data.diagnostics.record,'missing');
+  assert.equal(data.diagnostics.consent,'not_approved');
+  const noRefresh=await fetch(base+'/api/measure-again',{method:'POST',headers:{...auth,origin:base,'content-type':'application/json'},body:'{}'});
+  assert.equal(noRefresh.status,400);
   assert.equal(data.autoRefresh,false);
   assert.equal(data.background.enabled,false);
   assert.equal(data.background.configured,false);

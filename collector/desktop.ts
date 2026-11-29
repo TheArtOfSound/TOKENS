@@ -9,6 +9,7 @@ import { verifySnapshot, loadOrCreateDeviceKey, publicKeyFrom, signStatement } f
 import { renderDesktop } from './desktopView';
 import { backgroundStatus,enableBackground,disableBackground } from './lib/background';
 import { withCollectionLock } from './lib/collectionLock';
+import { RELEASE_TAG,checkUpdate } from './lib/releaseInfo';
 
 const ORIGIN='https://ledger.imagineqira.com';
 const root=process.cwd();
@@ -19,7 +20,7 @@ const pendingFile=path.join(root,'.tokens-cache','desktop-pairing.json');
 const random=()=>randomBytes(32).toString('hex');
 const sha=(s:string)=>createHash('sha256').update(s).digest('hex');
 const token=random();
-let job:{state:'idle'|'running'|'ready'|'error';message:string}={state:'idle',message:''};
+let job:{state:'idle'|'running'|'ready'|'error';message:string;code?:string}={state:'idle',message:''};
 let mutation=false;
 let address='';
 let reviewedDigest='';
@@ -54,6 +55,9 @@ function getState(){
     sources:disclosures.map(d=>({key:d.key,name:d.name,reads:d.reads,extracts:d.extracts,discards:d.discards,network:d.networkAccess,
       detected: d.key!=='imported'&&Boolean(roots[d.key]?.some(p=>existsSync(p))),
       enabled: d.key!=='imported'&&config.createdBy==='user'&&config.sources[d.key]===true})),
+    release:RELEASE_TAG,platform:process.platform,architecture:process.arch,
+    canRefresh:config.createdBy==='user'&&!!profile.displayName&&!!profile.handle&&disclosures.some(d=>d.key!=='imported'&&d.key!=='projectScan'&&config.sources[d.key]===true),
+    diagnostics:{record:!existsSync(snapshotFile)?'missing':valid?'valid':'invalid_or_outdated',consent:config.createdBy==='user'?'approved':'not_approved',device:existsSync(credentialFile)?'credential_saved':'not_paired',detected:disclosures.filter(d=>d.key!=='imported'&&roots[d.key]?.some(p=>existsSync(p))).length},
     job, snapshot:valid?{tokens:s.totals?.totalTokens??0,days:s.profile?.activity?.activeDays??null,
       providers:Object.keys(s.providers??{}),generatedAt:s.generatedAt,digest:s.signature.payloadSha256}:null,
     paired:existsSync(credentialFile), autoRefresh:!!refreshTimer,refreshNextAt,publicRefresh,syncMessage,background:backgroundStatus()};
@@ -164,17 +168,27 @@ async function syncPublic(){
 }
 function launchCollection(){
   reviewedDigest=''; reviewedHandle='';
+  const previousDigest=read(snapshotFile)?.signature?.payloadSha256;
+  let failureCode='COLLECTION_FAILED';
   const entry=process.env.LEDGER_CLI_ENTRY;
   if(!entry||!path.isAbsolute(entry))throw new Error('Use the packaged Ledger application.');
   job={state:'running',message:'Measuring approved local activity…'};
-  const child=spawn(process.execPath,[entry,'collect'],{cwd:root,env:process.env,stdio:'ignore',windowsHide:true});
-  child.once('error',()=>{job={state:'error',message:'Could not start the collector.'};});
+  const child=spawn(process.execPath,[entry,'collect'],{cwd:root,env:process.env,stdio:['ignore','ignore','pipe'],windowsHide:true});
+  // Only recognize fixed error categories. Do not save or return raw stderr,
+  // which may contain private paths or provider details.
+  child.stderr?.on('data',chunk=>{
+    const line=String(chunk);
+    if(line.includes('Another Ledger measurement is running'))failureCode='COLLECTOR_BUSY';
+    else if(/EACCES|EPERM/.test(line))failureCode='ACCESS_DENIED';
+    else if(/ENOSPC/.test(line))failureCode='DISK_FULL';
+  });
+  child.once('error',()=>{job={state:'error',message:'Could not start the collector. Reopen or reinstall Ledger.',code:'START_FAILED'};});
   child.once('close',async code=>{
     const s=read(snapshotFile);
-    if(code===0&&s&&s.isSampleData===false&&verifySnapshot(s).valid&&matchesConsent(s,loadConsent().config)){
+    if(code===0&&s&&s.isSampleData===false&&verifySnapshot(s).valid&&matchesConsent(s,loadConsent().config)&&s.signature.payloadSha256!==previousDigest){
       if(publicRefresh){job={state:'running',message:'Checking public update permission…'};await syncPublic();}
-      job={state:'ready',message:'Signed activity record ready.'};
-    }else{job={state:'error',message:'Measurement did not finish. Check source permissions and try again. Existing records may still be present.'};}
+      job={state:'ready',message:s.totals?.totalTokens>0?'Signed activity record ready.':'No usage was found. Check the selected tools and run a new measurement.',code:s.totals?.totalTokens>0?'READY':'NO_USAGE'};
+    }else{job={state:'error',code:code===0?'NO_NEW_RECORD':failureCode,message:code===0?'No new signed record was produced. The displayed record, if any, is from an earlier measurement.':failureCode==='COLLECTOR_BUSY'?'Another measurement is running. Try again when it finishes.':failureCode==='ACCESS_DENIED'?'A file or directory could not be accessed. Check permissions and try again.':failureCode==='DISK_FULL'?'Free local disk space and retry.':'Measurement did not finish. Existing records may still be present.'};}
   });
 }
 async function startPair(){
@@ -240,6 +254,8 @@ const server=createServer(async(req,res)=>{
     const data=await body(req);
     if(job.state==='running' && route!=='/api/quit' && route!=='/api/refresh' && route!=='/api/public-refresh' && route!=='/api/background')throw new Error('Wait for local measurement to finish.');
     if(route==='/api/measure'){measure(data);reply(res,200,{ok:true});}
+    else if(route==='/api/measure-again'){approvedScope();launchCollection();reply(res,200,{ok:true});}
+    else if(route==='/api/check-update'){reply(res,200,await checkUpdate());}
     else if(route==='/api/refresh'){reply(res,200,setRefresh(data));}
     else if(route==='/api/background'){
       if(data.enabled===false){reply(res,200,disableBackground());}
