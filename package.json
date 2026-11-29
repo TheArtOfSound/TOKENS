@@ -34,7 +34,8 @@
     "list-me:core": "tsx collector/listMe.ts",
     "unlist": "tsx collector/unlist.ts",
     "build:cli": "node scripts/build-cli.mjs",
-    "prepublishOnly": "npm run build:cli"
+    "prepublishOnly": "npm run build:cli",
+    "pair:device": "tsx collector/pairDevice.ts"
   },
   "dependencies": {},
   "devDependencies": {
