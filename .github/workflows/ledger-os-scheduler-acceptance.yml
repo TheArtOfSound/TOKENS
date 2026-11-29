@@ -1,0 +1,28 @@
+name: Ledger real OS scheduler acceptance
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/acceptance-os-scheduler.mjs'
+      - '.github/workflows/ledger-os-scheduler-acceptance.yml'
+      - 'collector/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  scheduler:
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: node scripts/build-portable.mjs
+      - run: node scripts/acceptance-os-scheduler.mjs
