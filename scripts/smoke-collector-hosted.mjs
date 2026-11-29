@@ -12,8 +12,8 @@ try{
   const logs=path.join(root,'synthetic-logs');
   mkdirSync(logs,{recursive:true});mkdirSync(path.join(root,'profile'),{recursive:true});
   writeFileSync(path.join(logs,'session.jsonl'),JSON.stringify({timestamp:new Date().toISOString(),sessionId:'fixture-session',message:{id:'fixture-call',model:'claude-sonnet-4',usage:{input_tokens:100,output_tokens:20,cache_read_input_tokens:30},content:'PRIVATE_FIXTURE_MUST_NOT_PUBLISH'}})+'\n');
-  const sources=Object.fromEntries(['claude','codex','grok','kimi','gemini','copilot','cursor','opencode','amp','pi','droid','roo','cline','qwen','goose','projectScan'].map(k=>[k,k==='claude']));
-  // Read exact source inventory from the same bundled app, then deny every
+  const sources=Object.fromEntries(['claude','codex','kimi','gemini','grok','opencode','amp','droid','codebuff','hermes','pi','goose','kilo','copilot','qwen','openclaw','projectScan'].map(k=>[k,k==='claude']));
+  // Use the collector source inventory, then deny every
   // source except the explicitly created synthetic Claude file.
   const env={...process.env,LEDGER_BUNDLED:'1',LEDGER_CLI_ENTRY:entry,LEDGER_WORKSPACE:root,TOKENS_CACHE_DIR:path.join(root,'.tokens-cache'),TOKENS_CLAUDE_DIR:logs,TOKENS_CODEX_DIR:path.join(root,'empty'),TOKENS_GROK_DIR:path.join(root,'empty'),TOKENS_KIMI_DIR:path.join(root,'empty'),TOKENS_KEY_STORAGE:'file',TOKENS_SKIP_PROJECT_SCAN:'1',CCUSAGE_BIN:path.join(root,'not-installed')};
   writeFileSync(path.join(root,'profile','profile.json'),JSON.stringify({displayName:'Synthetic Collector',handle:'synthetic-collector',headline:'AI activity record',workCategories:[],links:[]}));
