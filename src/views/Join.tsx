@@ -3,7 +3,7 @@ import { LocalSnapshotPreview } from './LocalSnapshotPreview';
 import { href } from '../lib/router';
 
 const RELEASE='https://github.com/TheArtOfSound/TOKENS/releases';
-const TAG='v0.2.0-portable.4';
+const TAG='v0.2.0-portable.5';
 const FALLBACK_TAG='v0.2.0-portable.3';
 const PACKAGES=[
   {id:'windows',name:'Windows',architectures:[
@@ -40,7 +40,7 @@ export function Join(){
   useEffect(()=>{
     const controller=new AbortController();
     async function loadRelease(){
-      for(const tag of [TAG,FALLBACK_TAG]){
+      for(const tag of [TAG,'v0.2.0-portable.4',FALLBACK_TAG]){
         try{
           const r=await fetch('https://api.github.com/repos/TheArtOfSound/TOKENS/releases/tags/'+tag,{signal:controller.signal});
           if(!r.ok)continue;
