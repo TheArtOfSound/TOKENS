@@ -2,6 +2,11 @@ name: Ledger portable packages
 on:
   pull_request:
     branches: [main]
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/ledger-portable.yml'
+      - 'scripts/archive-portable.mjs'
   workflow_dispatch:
 permissions:
   contents: read
@@ -23,9 +28,40 @@ jobs:
       - run: npm run test:edge
       - run: node scripts/build-portable.mjs
       - run: node scripts/smoke-desktop.mjs
+      - run: node scripts/archive-portable.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: ledger-portable-${{ runner.os }}-${{ runner.arch }}
-          path: dist-portable/
+          path: release-assets/
           if-no-files-found: error
           retention-days: 7
+  public-beta:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: portable
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ledger-portable-*
+          merge-multiple: true
+          path: assets
+      - name: Verify archives and publish a versioned public beta
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd assets
+          for archive in ledger-win32-x64.zip ledger-darwin-arm64.tar.gz ledger-linux-x64.tar.gz; do
+            test -s "$archive"
+            sha256sum -c "$archive.sha256"
+          done
+          tag=v0.2.0-portable.1
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to replace versioned assets."
+            exit 1
+          fi
+          gh release create "$tag" ./* --target "$GITHUB_SHA" --prerelease --title "Ledger portable beta 1" --notes "Portable graphical collector for Windows x64, macOS Apple Silicon, and Linux x64. Extract the archive and follow START-HERE.txt. SHA-256 files accompany each archive. These are unsigned beta packages, not notarized installers. No Git or external Node installation needed. Publication is optional."
