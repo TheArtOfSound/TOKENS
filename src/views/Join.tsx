@@ -8,6 +8,7 @@
  */
 
 import { useState } from 'react';
+import { LocalSnapshotPreview } from './LocalSnapshotPreview';
 import { href } from '../lib/router';
 
 type OS = 'mac' | 'linux' | 'windows';
@@ -80,7 +81,7 @@ export function Join() {
       </header>
 
       <div className="jcard jcard-pad wizard-step">
-        <h2>1. Own your Ledger account</h2>
+        <h2>Optional: reserve your account handle</h2>
         <p className="jcard-sub">
           Connect your existing Oort identity to reserve and manage one Ledger handle. Oort account ownership
           does not read your provider logs or publish a profile.
@@ -89,7 +90,7 @@ export function Join() {
       </div>
 
       <div className="jcard jcard-pad wizard-step">
-        <h2>2. Install the collector</h2>
+        <h2>1. Install the collector</h2>
         <p className="jcard-sub">
           Requirements: Git and Node.js 22.5 or newer. The installer only downloads the open-source project
           and installs dependencies. It does not read logs or publish data.
@@ -120,21 +121,23 @@ export function Join() {
       </div>
 
       <div className="jcard jcard-pad wizard-step">
-        <h2>3. Run the guided setup</h2>
+        <h2>2. Measure your activity</h2>
         <Command>{active.next}</Command>
         <p className="jcard-sub">The local wizard handles the steps that previously required several commands:</p>
         <ol className="wizard-steps-list">
           <li>Create or update your public profile fields.</li>
-          <li>Choose supported sources individually: Claude Code, Codex, Grok, Kimi, Gemini, Copilot, OpenCode, and more.</li>
+          <li>Review detected local sources and authorize measurement. Other tools are available in detailed settings.</li>
           <li>Measure enabled sources into the private local ledger.</li>
           <li>Generate and sign the public snapshot on your device.</li>
-          <li>Print the complete JSON payload before any public action.</li>
+          <li>Review a concise activity summary, with the full JSON available on request.</li>
           <li>Ask whether to continue to public directory enrollment.</li>
         </ol>
       </div>
 
+      <LocalSnapshotPreview />
+
       <div className="jcard jcard-pad wizard-step">
-        <h2>4. Public directory enrollment</h2>
+        <h2>4. Optional: public directory enrollment</h2>
         <p>
           Your Ledger account is owned through Oort, while signed snapshots remain local-first and explicitly
           published. The production-safe enrollment route is currently the signed-snapshot GitHub flow; account
@@ -146,8 +149,7 @@ export function Join() {
           Prompts, responses, source code, raw logs, paths, credentials, and private signing keys are not sent.
         </p>
         <p className="muted">
-          GitHub CLI authentication is currently required for automatic enrollment. The wizard provides a
-          manual fallback when <code>gh</code> is unavailable. After listing, run <code>npm run unlist</code> to
+          GitHub CLI authentication is currently required for automatic enrollment. If publication fails, your local evidence remains available and you can retry. After listing, run <code>npm run unlist</code> to
           withdraw from public search. The historical registry change remains in public git history.
         </p>
       </div>
