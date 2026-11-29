@@ -12,6 +12,7 @@
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { homedir } from 'node:os';
 import { createInterface } from 'node:readline/promises';
 import { stdin as input, stdout as output } from 'node:process';
 import {
@@ -98,53 +99,40 @@ async function configureProfile(rl: ReturnType<typeof createInterface>): Promise
   console.log('\nProfile fields are self-submitted. Use city-level location only.');
 
   const displayName = await ask(rl, 'Display name or pseudonym', existing.displayName ?? '', true);
-  const handle = deriveHandle(
-    await ask(rl, 'Public handle', existing.handle ?? deriveHandle(displayName), true),
-  );
-  if (!handle) throw new Error('Handle must contain at least one letter or number.');
-
-  const headline = await ask(rl, 'Headline', existing.headline ?? '', true);
-  const location = await ask(rl, 'City-level location (optional)', existing.location ?? '');
-  const bio = await ask(rl, 'Short bio (optional)', existing.bio ?? '');
-  const availability = await ask(rl, 'Availability (optional)', existing.availability ?? '');
-  const workCategories = csv(
-    await ask(
-      rl,
-      'Work categories, comma-separated',
-      existing.workCategories?.join(', ') ?? '',
-    ),
-  );
-  const openTo = csv(
-    await ask(
-      rl,
-      'Open to, comma-separated',
-      existing.openTo?.join(', ') ?? '',
-    ),
-  );
-
-  const currentLink = existing.links?.[0];
-  const linkUrl = await ask(rl, 'Public link URL (optional)', currentLink?.url ?? '');
-  let links: Array<{ label: string; url: string }> = [];
-  if (linkUrl) {
-    if (!/^https:\/\//i.test(linkUrl)) throw new Error('Public links must use https://');
-    const linkLabel = await ask(rl, 'Public link label', currentLink?.label ?? 'Website', true);
-    links = [{ label: linkLabel, url: linkUrl }];
+  let handle = '';
+  while (!handle) {
+    handle = deriveHandle(await ask(rl, 'Public handle', existing.handle ?? deriveHandle(displayName), true));
+    if (!handle) console.log('Use at least one letter or number.');
   }
 
   const profile: Profile = {
+    ...existing,
     displayName,
     handle,
-    headline,
-    pronouns: existing.pronouns ?? null,
-    location: location || null,
-    bio: bio || null,
-    availability: availability || null,
-    workCategories,
-    openTo,
-    links,
-    identityProofs: Array.isArray(existing.identityProofs) ? existing.identityProofs : [],
-    snapshotUrl: existing.snapshotUrl ?? '',
+    headline: existing.headline || 'AI activity record',
   };
+
+  if (await yesNo(rl, 'Add optional profile details now?', false)) {
+    profile.headline = await ask(rl, 'Headline', profile.headline, true);
+    profile.location = (await ask(rl, 'City-level location', existing.location ?? '')) || null;
+    profile.bio = (await ask(rl, 'Short bio', existing.bio ?? '')) || null;
+    profile.availability = (await ask(rl, 'Availability', existing.availability ?? '')) || null;
+    profile.workCategories = csv(await ask(rl, 'Work categories', existing.workCategories?.join(', ') ?? ''));
+    profile.openTo = csv(await ask(rl, 'Open to', existing.openTo?.join(', ') ?? ''));
+    let linkUrl = await ask(rl, 'Website (optional)', existing.links?.[0]?.url ?? '');
+    while (linkUrl) {
+      try {
+        const url = new URL(linkUrl.includes('://') ? linkUrl : 'https://' + linkUrl);
+        if (url.protocol !== 'https:' || !url.hostname || url.username || url.password) throw new Error('Invalid');
+        const linkLabel = await ask(rl, 'Website label', existing.links?.[0]?.label ?? 'Website', true);
+        profile.links = [{ label: linkLabel, url: url.href }, ...(existing.links?.slice(1) ?? [])];
+        break;
+      } catch {
+        console.log('Enter a valid HTTPS website, or press Enter to skip.');
+        linkUrl = await ask(rl, 'Website (optional)');
+      }
+    }
+  }
 
   mkdirSync(PROFILE_DIR, { recursive: true });
   writeFileSync(PROFILE_FILE, `${JSON.stringify(profile, null, 2)}\n`);
@@ -156,42 +144,45 @@ async function configureSources(rl: ReturnType<typeof createInterface>): Promise
   const loaded = loadConsent();
   const config = loaded.config;
 
-  console.log('\nChoose what the collector may read. New installations default every source to off.');
-  for (const source of SOURCE_DISCLOSURES) {
-    if (source.key === 'imported') continue;
-    console.log(`\n${source.name}`);
-    console.log(`  reads: ${source.directories.join(', ')}`);
-    console.log(`  extracts: ${source.extracts.join(', ')}`);
-    console.log(`  discards: ${source.discards.join('; ')}`);
-    console.log(`  network: ${source.networkAccess}`);
-
-    const key = source.key as SourceKey;
-    const defaultOn = loaded.created ? false : Boolean(config.sources[key]);
-    config.sources[key] = await yesNo(rl, `Enable ${source.name}?`, defaultOn);
+  // Detect only known directory presence, not log contents, before consent.
+  // Other providers remain available through the detailed source settings.
+  const home = homedir();
+  const roots: Partial<Record<SourceKey, string[]>> = {
+    claude: [path.join(home, '.claude', 'projects')],
+    codex: [path.join(home, '.codex', 'sessions')],
+    grok: [process.env.TOKENS_GROK_DIR || path.join(home, '.grok', 'sessions')],
+    kimi: [...(process.env.TOKENS_KIMI_DIR || process.env.KIMI_DATA_DIR || '').split(',').map(s => s.trim()).filter(Boolean), path.join(home, '.kimi', 'sessions'), path.join(home, '.kimi-code', 'sessions')],
+  };
+  const detected = SOURCE_DISCLOSURES.filter(s => roots[s.key]?.some(p => existsSync(p)));
+  const active = SOURCE_DISCLOSURES.filter(s => s.key !== 'imported' && config.sources[s.key]);
+  console.log('\nActivity sources (no log contents have been read yet).');
+  console.log('Detected local folders: ' + (detected.map(s => s.name).join(', ') || 'none'));
+  console.log('Collection extracts usage metadata and keyed hashes, not conversation content for publication.');
+  console.log('Detailed source settings include all read paths, extracted fields and network behavior.');
+  const detailed = await yesNo(rl, 'Review individual source permissions?', detected.length === 0 && loaded.created);
+  if (detailed) {
+    for (const source of SOURCE_DISCLOSURES) {
+      if (source.key === 'imported') continue;
+      console.log(`\n${source.name}\n  Reads: ${source.directories.join(', ')}\n  Extracts: ${source.extracts.join(', ')}\n  Discards: ${source.discards.join('; ')}\n  Network: ${source.networkAccess}`);
+      const key = source.key as SourceKey;
+      config.sources[key] = await yesNo(rl, `Enable ${source.name}?`, !loaded.created && Boolean(config.sources[key]));
+    }
+  } else if (loaded.created) {
+    for (const source of SOURCE_DISCLOSURES) {
+      if (source.key !== 'imported') config.sources[source.key] = false;
+    }
+    if (detected.length) {
+      for (const source of detected) {
+        console.log(`  ${source.name}: ${source.directories.join(', ')}`);
+      }
+      if (await yesNo(rl, 'Allow measurement of these detected tools only?', false)) {
+        for (const source of detected) config.sources[source.key] = true;
+      }
+    }
+  } else {
+    console.log('Keeping saved permissions: ' + (active.map(s => s.name).join(', ') || 'none'));
   }
 
-  const anyAgent =
-    config.sources.claude ||
-    config.sources.codex ||
-    config.sources.grok ||
-    config.sources.kimi ||
-    config.sources.gemini ||
-    config.sources.copilot ||
-    config.sources.opencode ||
-    config.sources.qwen ||
-    config.sources.amp ||
-    config.sources.droid ||
-    config.sources.codebuff ||
-    config.sources.hermes ||
-    config.sources.pi ||
-    config.sources.goose ||
-    config.sources.kilo ||
-    config.sources.openclaw;
-  if (!anyAgent) {
-    throw new Error(
-      'Enable at least one AI-tool source (Claude, Codex, Grok, Kimi, Gemini, Copilot, …).',
-    );
-  }
 
   config.createdBy = 'user';
   config.fields.qiraProjects = config.sources.projectScan;
@@ -218,7 +209,9 @@ async function main(): Promise<void> {
     const profile = await configureProfile(rl);
     await configureSources(rl);
 
-    const scan = await yesNo(rl, '\nMeasure and sign local activity now?', true);
+    const { config } = loadConsent();
+    const hasSource = SOURCE_DISCLOSURES.some(s => s.key !== 'imported' && s.key !== 'projectScan' && config.sources[s.key]);
+    const scan = hasSource && await yesNo(rl, '\nMeasure and sign local activity now?', true);
     if (!scan) {
       console.log('\nSaved. Run these later:');
       console.log('  npm run ingest');
@@ -229,9 +222,7 @@ async function main(): Promise<void> {
     }
 
     rl.pause();
-    runNpmScript('ingest', [], ROOT);
     runNpmScript('collect', [], ROOT);
-    runNpmScript('consent:preview', [], ROOT);
     rl.resume();
 
     if (!existsSync(SNAPSHOT_FILE)) {
@@ -239,7 +230,22 @@ async function main(): Promise<void> {
     }
 
     console.log(`\nSigned snapshot ready for @${profile.handle}.`);
-    console.log('The preview above is the complete public payload.');
+    const snapshot = JSON.parse(readFileSync(SNAPSHOT_FILE, 'utf8')) as {
+      totals?: { totalTokens?: number };
+      providers?: Record<string, unknown>;
+      profile?: { activity?: { activeDays?: number } };
+      warnings?: unknown[];
+    };
+    console.log('  Reported tokens: ' + (snapshot.totals?.totalTokens?.toLocaleString() ?? 'unavailable'));
+    console.log('  Active days: ' + (snapshot.profile?.activity?.activeDays ?? 'unavailable'));
+    console.log('  Providers: ' + (Object.keys(snapshot.providers ?? {}).join(', ') || 'none'));
+    console.log('  Measurement warnings: ' + (snapshot.warnings?.length ?? 0));
+    console.log('  Complete public payload (local file): ' + SNAPSHOT_FILE);
+    if (await yesNo(rl, 'View the complete JSON before deciding?', false)) {
+      rl.pause();
+      runNpmScript('consent:preview', [], ROOT);
+      rl.resume();
+    }
     console.log('Directory enrollment currently uses GitHub because Ledger account ownership does not upload snapshots.');
     console.log('It publishes only the signed snapshot and opens a registry pull request.');
 
