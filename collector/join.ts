@@ -251,17 +251,24 @@ async function main(): Promise<void> {
       runNpmScript('consent:preview', [], ROOT);
       rl.resume();
     }
-    console.log('Directory enrollment currently uses GitHub because Ledger account ownership does not upload snapshots.');
-    console.log('It publishes only the signed snapshot and opens a registry pull request.');
-
-    const enroll = await yesNo(rl, 'Continue to the final public-directory consent?', false);
+    const enroll = await yesNo(rl, 'Publish your activity on Ledger?', false);
     if (!enroll) {
-      console.log('\nKept private. Join later with: npm run list-me');
+      console.log('\nKept private. You can publish later from your Ledger account.');
       return;
     }
-
+    let managed = false;
+    try {
+      const response = await fetch('https://ledger.imagineqira.com/api/publish/v1/health', {signal: AbortSignal.timeout(5000), redirect:'error'});
+      const health = await response.json().catch(() => null);
+      managed = response.ok && health?.service === 'ledger-managed-publication' && health.version === 1;
+    } catch { /* leave evidence local if service is unavailable */ }
+    if (!managed) {
+      console.log('Managed publishing is unavailable. Your signed record remains private.');
+      console.log('The legacy GitHub route remains available separately: npm run list-me');
+      return;
+    }
     rl.pause();
-    runNpmScript('list-me', [], ROOT);
+    runNpmScript('publish:managed', [], ROOT);
     rl.resume();
   } finally {
     rl.close();
