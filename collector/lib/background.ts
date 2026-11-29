@@ -88,9 +88,13 @@ function installSchedule(){
     // systemd quoting: escape control characters, literal percent specifiers,
     // dollar expansion, backslashes and quotes. No shell intermediary.
     const quote=(s:string)=>'"'+s.replace(/\\/g,'\\\\').replace(/"/g,'\\"').replace(/%/g,'%%').replace(/\$/g,'$$').replace(/\n/g,'\\n').replace(/\r/g,'\\r')+'"';
+    // WorkingDirectory is a single path directive, not an ExecStart argument:
+    // wrapping it in quotes makes the path non-absolute on systemd.
+    if(/[\r\n\x00]/.test(root)||root!==root.trimEnd())throw Error('Unsupported workspace path for systemd.');
+    const workingDirectory=root.replace(/%/g,'%%');
     const dir=path.join(process.env.XDG_CONFIG_HOME||path.join(homedir(),'.config'),'systemd','user');
     mkdirSync(dir,{recursive:true});
-    writeFileSync(path.join(dir,unit+'.service'),'[Unit]\nDescription=Ledger private local measurement\n[Service]\nType=oneshot\nWorkingDirectory='+quote(root)+'\nExecStart='+[exe,entry,'background-tick'].map(quote).join(' ')+'\nTimeoutStartSec=15min\n', {mode:0o600});
+    writeFileSync(path.join(dir,unit+'.service'),'[Unit]\nDescription=Ledger private local measurement\n[Service]\nType=oneshot\nWorkingDirectory='+workingDirectory+'\nExecStart='+[exe,entry,'background-tick'].map(quote).join(' ')+'\nTimeoutStartSec=15min\n', {mode:0o600});
     writeFileSync(path.join(dir,unit+'.timer'),'[Unit]\nDescription=Ledger private local refresh every 30 minutes\n[Timer]\nOnCalendar=*:0/30\nPersistent=true\nUnit='+unit+'.service\n[Install]\nWantedBy=timers.target\n',{mode:0o600});
     command('systemctl',['--user','daemon-reload']);
     command('systemctl',['--user','enable','--now',unit+'.timer']);
