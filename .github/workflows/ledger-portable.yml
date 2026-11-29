@@ -75,9 +75,9 @@ jobs:
             test -s "$archive"
             sha256sum -c "$archive.sha256"
           done
-          tag=v0.2.0-portable.7
+          tag=v0.2.0-portable.8
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Immutable release already exists; bump beta tag for a subsequent release."
             exit 0
           fi
-          gh release create "$tag" ./* --target "$GITHUB_SHA" --prerelease --title "Ledger desktop beta 7" --notes "Desktop beta for Windows, macOS and Linux, x64 and ARM64. Native setup EXE, application DMG and Debian package plus portable alternatives. SHA-256 files accompany every package. Windows is unsigned; macOS has ad-hoc integrity signing only, not Developer ID or notarization. No Git or external Node installation needed. Do not bypass operating-system security warnings. Publication is optional. Persistent local refresh requires separate opt-in; disable it before removing or moving the application."
+          gh release create "$tag" ./* --target "$GITHUB_SHA" --prerelease --title "Ledger desktop beta 8" --notes "Desktop beta for Windows, macOS and Linux, x64 and ARM64. Native setup EXE, application DMG and Debian package plus portable alternatives. SHA-256 files accompany every package. Windows is unsigned; macOS has ad-hoc integrity signing only, not Developer ID or notarization. No Git or external Node installation needed. Do not bypass operating-system security warnings. Publication is optional. Persistent local refresh requires separate opt-in; disable it before removing or moving the application."
