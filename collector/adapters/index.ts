@@ -54,7 +54,7 @@ export const codexAdapter = createJsonlAdapter({
   name: 'codex-jsonl',
   version: '1.0.0',
   provider: 'codex',
-  root: logDir('TOKENS_CODEX_DIR', '.codex', 'sessions'),
+  root: process.env.TOKENS_CODEX_DIR?.trim() || path.join(process.env.CODEX_HOME || path.join(home,'.codex'),'sessions'),
   locationLabel: process.env.TOKENS_CODEX_DIR || '~/.codex/sessions',
   matches: (file) => file.endsWith('.jsonl'),
   extractorFactory: createCodexExtractor,

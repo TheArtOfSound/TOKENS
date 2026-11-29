@@ -365,7 +365,7 @@ function main(): void {
 
   draft.consent = consent;
   draft.imported = ledgerData.imported;
-  syncRegistryEntry(readProfileConfig(), draft.generatedAt);
+  if (process.env.LEDGER_PRIVATE_MEASUREMENT !== '1') syncRegistryEntry(readProfileConfig(), draft.generatedAt);
   const ccusageOnly = daily.some((row) => !ledgerProviders.has(row.provider));
   draft.sourceOfTruth =
     ledgerData.rows.length && ccusageOnly
