@@ -10,7 +10,7 @@
 [Setup]
 AppId={{6A8FB444-351D-4D08-9692-2BFF43D7A320}
 AppName=Ledger
-AppVersion=0.2.0-beta.5
+AppVersion=0.2.0-beta.6
 AppPublisher=Qira LLC
 AppPublisherURL=https://ledger.imagineqira.com/
 AppSupportURL=https://ledger.imagineqira.com/join/
