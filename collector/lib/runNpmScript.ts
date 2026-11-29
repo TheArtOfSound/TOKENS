@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import path from 'node:path';
 
 export interface NpmInvocation {
   file: string;
@@ -31,6 +32,13 @@ export function buildNpmInvocation(
 }
 
 export function runNpmScript(script: string, extra: string[] = [], cwd = process.cwd()): void {
+  if (process.env.LEDGER_BUNDLED === '1') {
+    if (!['join','collect','ingest','consent:preview','consent:delete','pair:device','publish:managed','list-me'].includes(script)) throw new Error('Unsupported bundled command: ' + script);
+    const entry = process.env.LEDGER_CLI_ENTRY;
+    if (!entry || !path.isAbsolute(entry)) throw new Error('Bundled collector entry is missing.');
+    execFileSync(process.execPath, [entry, script, ...extra], {cwd, stdio:'inherit',env:process.env});
+    return;
+  }
   const invocation = buildNpmInvocation(process.platform, script, extra);
   execFileSync(invocation.file, invocation.args, {
     cwd,
