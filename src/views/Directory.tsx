@@ -80,7 +80,7 @@ export function Directory() {
   return (
     <section className="directory-page" id="people">
       <header className="jpage-head">
-        <h1>People measuring their AI work</h1>
+        <h1>Explore public profiles</h1>
         <p className="jresult-count">
           {loading ? 'Loading profiles…' : (
             <>
@@ -141,7 +141,7 @@ export function Directory() {
         {/* Results */}
         <div>
           <div className="jresult-head">
-            <a className="btn btn-primary" href={href({ name: 'join' })}>Add your profile</a>
+            <a className="btn btn-primary" href={href({ name: 'join' })}>Get Ledger</a>
           </div>
 
           <div className="jcard">
@@ -156,7 +156,7 @@ export function Directory() {
               <div className="jcard-pad empty-state">
                 <p className="empty-title">No profiles match these filters</p>
                 <p className="muted" style={{ margin: '0 0 14px' }}>
-                  Try clearing filters, or be the first to publish a signed profile.
+                  Clear your filters or get Ledger to start measuring your own activity.
                 </p>
                 <div className="empty-actions">
                   {filtersActive ? (
@@ -164,7 +164,7 @@ export function Directory() {
                       Clear filters
                     </button>
                   ) : null}
-                  <a className="btn btn-primary" href={href({ name: 'join' })}>Add your profile</a>
+                  <a className="btn btn-primary" href={href({ name: 'join' })}>Get Ledger</a>
                 </div>
               </div>
             ) : (
@@ -180,10 +180,9 @@ export function Directory() {
             <div className="jcard jcard-pad" style={{ marginTop: 12 }}>
               <h2 style={{ margin: '0 0 6px' }}>This directory is just getting started.</h2>
               <p className="muted" style={{ margin: '0 0 14px' }}>
-                Every profile here is a signed, browser-verifiable record of real AI work — not a self-written
-                résumé. Be one of the first; it takes about ten minutes.
+                Explore records shared by members. Each profile shows its own verification status. Get Ledger to measure privately and share only if you choose.
               </p>
-              <a className="btn btn-primary" href={href({ name: 'join' })}>Add your profile →</a>
+              <a className="btn btn-primary" href={href({ name: 'join' })}>Get Ledger →</a>
             </div>
           ) : null}
 
