@@ -34,6 +34,8 @@ try{
  await page.goto(url);
  const claude=page.locator('#sources input[value="claude"]');
  await claude.waitFor();
+ await page.reload();
+ await claude.waitFor();
  assert.equal(await claude.isChecked(),true);
  assert.equal(await page.locator('#allow').isChecked(),false);
  await page.locator('#name').fill('Synthetic Browser');
