@@ -99,7 +99,7 @@ try{
     copyFileSync('packaging/linux/ledger.desktop',path.join(desktop,'ledger.desktop'));
     copyFileSync('packaging/linux/ledger.svg',path.join(icon,'ledger.svg'));
     writeFileSync(path.join(control,'control'),[
-      'Package: ledger-qira','Version: 0.2.0~beta7','Section: utils','Priority: optional',
+      'Package: ledger-qira','Version: 0.2.0~beta8','Section: utils','Priority: optional',
       'Architecture: '+(arch==='arm64'?'arm64':'amd64'),'Maintainer: Qira LLC <support@imagineqira.com>',
       'Depends: libc6 (>= 2.28), libstdc++6, xdg-utils','Homepage: https://ledger.imagineqira.com/',
       'Description: Local-first AI activity evidence collector',
