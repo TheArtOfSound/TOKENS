@@ -1,0 +1,37 @@
+name: Ledger published installer upgrade acceptance
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/acceptance-published-upgrade.mjs'
+      - '.github/workflows/ledger-published-upgrade.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  upgrade:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm install --no-save --package-lock=false --ignore-scripts playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - name: Retrieve actual public installers and verify checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          for beta in 7 8; do
+            mkdir -p "published/$beta"
+            cd "published/$beta"
+            base="https://github.com/TheArtOfSound/TOKENS/releases/download/v0.2.0-portable.$beta"
+            curl --fail --location --retry 3 -O "$base/ledger-linux-x64.deb"
+            curl --fail --location --retry 3 -O "$base/ledger-linux-x64.deb.sha256"
+            sha256sum -c ledger-linux-x64.deb.sha256
+            cd ../..
+          done
+      - run: node scripts/acceptance-published-upgrade.mjs published/7/ledger-linux-x64.deb published/8/ledger-linux-x64.deb
