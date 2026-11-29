@@ -19,7 +19,7 @@
  * user typed was `ledger --help`.
  */
 
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { homedir } from 'node:os';
 
@@ -169,6 +169,13 @@ async function main(): Promise<void> {
     mkdirSync(root, {recursive:true, mode:0o700});
     process.env.LEDGER_WORKSPACE = root;
     process.chdir(root);
+    if (command === 'collect' || command === 'ingest') {
+      let consent: {createdBy?: string; sources?: Record<string, boolean>} | null = null;
+      try { consent = JSON.parse(readFileSync(path.join(root,'profile','consent.json'),'utf8')); } catch { /* no valid consent */ }
+      if (consent?.createdBy !== 'user' || !consent.sources || !Object.values(consent.sources).some(v => v === true)) {
+        throw new Error('Run Ledger guided setup and approve your activity sources before measurement.');
+      }
+    }
   }
   switch (command) {
     case 'join':
