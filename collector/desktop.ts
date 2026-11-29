@@ -25,6 +25,8 @@ let reviewedHandle='';
 let refreshTimer:ReturnType<typeof setInterval>|null=null;
 let refreshNextAt:number|null=null;
 let refreshScope='';
+let publicRefresh=false;
+let syncMessage='Automatic public updates are off.';
 const REFRESH_MS=30*60*1000;
 function read(file:string): any {try{return JSON.parse(readFileSync(file,'utf8'));}catch{return null;}}
 function save(file:string,value:unknown){
@@ -52,7 +54,7 @@ function getState(){
       enabled: d.key!=='imported'&&config.createdBy==='user'&&config.sources[d.key]===true})),
     job, snapshot:valid?{tokens:s.totals?.totalTokens??0,days:s.profile?.activity?.activeDays??null,
       providers:Object.keys(s.providers??{}),generatedAt:s.generatedAt,digest:s.signature.payloadSha256}:null,
-    paired:existsSync(credentialFile), autoRefresh:!!refreshTimer,refreshNextAt};
+    paired:existsSync(credentialFile), autoRefresh:!!refreshTimer,refreshNextAt,publicRefresh,syncMessage};
 }
 function reply(res:ServerResponse,status:number,data:unknown){
   res.writeHead(status,{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'});
@@ -102,7 +104,7 @@ function approvedScope(){
 }
 function stopRefresh(){
   if(refreshTimer)clearInterval(refreshTimer);
-  refreshTimer=null;refreshNextAt=null;refreshScope='';
+  refreshTimer=null;refreshNextAt=null;refreshScope='';publicRefresh=false;syncMessage='Automatic public updates are off.';
 }
 function setRefresh(data:any){
   if(data.enabled===false){stopRefresh();return {enabled:false};}
@@ -123,6 +125,30 @@ function setRefresh(data:any){
   },REFRESH_MS);
   return {enabled:true};
 }
+async function enablePublicRefresh(data:any){
+  if(data.enabled===false){publicRefresh=false;syncMessage='Automatic public updates are off.';return {enabled:false};}
+  if(data.enabled!==true||data.consent!==true||!refreshTimer)throw new Error('Enable local refresh first and explicitly approve public updates on this device.');
+  const c=read(credentialFile),s=snapshot();
+  if(!c||c.keyId!==s.signature.keyId||! /^[a-f0-9]{64}$/.test(c.secret))throw new Error('Connect this signing device first.');
+  const a=await remote('publish/v1/me','GET',undefined,c.secret);
+  if(a?.published!==true||a.autoSync!==true)throw new Error('Authorize automatic public updates in your Ledger account first.');
+  publicRefresh=true;syncMessage='Scoped public updates enabled for this session.';return {enabled:true};
+}
+async function syncPublic(){
+  if(!publicRefresh||!refreshTimer)return;
+  try{
+    if(approvedScope()!==refreshScope)throw new Error('Local measurement permissions changed.');
+    const s=snapshot(),c=read(credentialFile);
+    if(!c||c.keyId!==s.signature.keyId||! /^[a-f0-9]{64}$/.test(c.secret))throw new Error('Device authorization changed.');
+    const a=await remote('publish/v1/me','GET',undefined,c.secret);
+    if(a?.published!==true||a.autoSync!==true)throw new Error('Public update permission is no longer active.');
+    if(a.payloadSha256===s.signature.payloadSha256){syncMessage='Public record already up to date.';return;}
+    if(!publicRefresh||approvedScope()!==refreshScope)return;
+    const r=await remote('publish/v1/sync','POST',{snapshot:s},c.secret);
+    if(r?.status!=='synced'||r.payloadSha256!==s.signature.payloadSha256)throw new Error('Public update was not confirmed.');
+    syncMessage='Public record refreshed at '+new Date().toLocaleTimeString()+'.';
+  }catch(e){publicRefresh=false;syncMessage='Public updates paused. '+(e instanceof Error?e.message:'Review the new record.');}
+}
 function launchCollection(){
   reviewedDigest=''; reviewedHandle='';
   const entry=process.env.LEDGER_CLI_ENTRY;
@@ -130,9 +156,12 @@ function launchCollection(){
   job={state:'running',message:'Measuring approved local activity…'};
   const child=spawn(process.execPath,[entry,'collect'],{cwd:root,env:process.env,stdio:'ignore',windowsHide:true});
   child.once('error',()=>{job={state:'error',message:'Could not start the collector.'};});
-  child.once('close',code=>{
+  child.once('close',async code=>{
     const s=read(snapshotFile);
-    job=code===0&&s&&s.isSampleData===false&&verifySnapshot(s).valid?{state:'ready',message:'Signed activity record ready.'}:{state:'error',message:'Measurement did not finish. Check source permissions and try again. Existing records may still be present.'};
+    if(code===0&&s&&s.isSampleData===false&&verifySnapshot(s).valid){
+      if(publicRefresh){job={state:'running',message:'Checking public update permission…'};await syncPublic();}
+      job={state:'ready',message:'Signed activity record ready.'};
+    }else{job={state:'error',message:'Measurement did not finish. Check source permissions and try again. Existing records may still be present.'};}
   });
 }
 async function startPair(){
@@ -196,9 +225,10 @@ const server=createServer(async(req,res)=>{
   mutation=true;
   try{
     const data=await body(req);
-    if(job.state==='running' && route!=='/api/quit' && route!=='/api/refresh')throw new Error('Wait for local measurement to finish.');
+    if(job.state==='running' && route!=='/api/quit' && route!=='/api/refresh' && route!=='/api/public-refresh')throw new Error('Wait for local measurement to finish.');
     if(route==='/api/measure'){measure(data);reply(res,200,{ok:true});}
     else if(route==='/api/refresh'){reply(res,200,setRefresh(data));}
+    else if(route==='/api/public-refresh'){if(job.state==='running'&&data.enabled!==false)throw new Error('Wait for measurement to finish.');reply(res,200,await enablePublicRefresh(data));}
     else if(route==='/api/pair/start'){reply(res,200,await startPair());}
     else if(route==='/api/pair/claim'){reply(res,200,await claimPair());}
     else if(route==='/api/review'){reply(res,200,await review());}
