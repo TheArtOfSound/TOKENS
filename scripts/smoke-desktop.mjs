@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 const parent=path.resolve('dist-portable');
-const folder=path.join(parent,readdirSync(parent).find(n=>n==='ledger-'+process.platform+'-'+process.arch));
+const folder=process.env.LEDGER_PACKAGE_ROOT||path.join(parent,readdirSync(parent).find(n=>n==='ledger-'+process.platform+'-'+process.arch));
 const root=mkdtempSync(path.join(tmpdir(),'ledger-gui-smoke-'));
 const runtime=path.join(folder,'runtime',process.platform==='win32'?'node.exe':'node');
 const entry=path.join(folder,'app','ledger.js');
