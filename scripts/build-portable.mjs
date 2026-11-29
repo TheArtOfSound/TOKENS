@@ -22,7 +22,7 @@ if(windows)writeFileSync(path.join(out,'Ledger.cmd'),cmd);
 else {writeFileSync(path.join(out,'ledger'),sh,{mode:0o755});}
 writeFileSync(path.join(out,'START-HERE.txt'),
   'Ledger portable collector — development build\n\n'+
-  (windows?'Open Ledger.cmd.':'Open a terminal in this folder and run ./ledger.')+
+  (windows?'Open Ledger.cmd.':'Open a terminal in this folder and run ./ledger to open the local graphical application.')+
   '\nFollow the guided setup. No Git, npm or separate Node installation is required.\n'+
   'Nothing is published without a separate explicit decision.\n'+
   'The local workspace is stored outside this application folder. Removing the application does not erase your activity records.\n'+
