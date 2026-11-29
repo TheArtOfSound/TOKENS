@@ -64,9 +64,9 @@ jobs:
             test -s "$archive"
             sha256sum -c "$archive.sha256"
           done
-          tag=v0.2.0-portable.1
+          tag=v0.2.0-portable.2
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Immutable release already exists; bump beta tag for a subsequent release."
             exit 0
           fi
-          gh release create "$tag" ./* --target "$GITHUB_SHA" --prerelease --title "Ledger portable beta 1" --notes "Portable graphical collector for Windows x64, macOS Apple Silicon, and Linux x64. Extract the archive and follow START-HERE.txt. SHA-256 files accompany each archive. These are unsigned beta packages, not notarized installers. No Git or external Node installation needed. Publication is optional."
+          gh release create "$tag" ./* --target "$GITHUB_SHA" --prerelease --title "Ledger portable beta 2" --notes "Portable graphical collector for Windows x64, macOS Apple Silicon, and Linux x64. Extract the archive and follow START-HERE.txt. SHA-256 files accompany each archive. These are unsigned beta packages, not notarized installers. No Git or external Node installation needed. Publication is optional."
