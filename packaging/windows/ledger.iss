@@ -10,7 +10,7 @@
 [Setup]
 AppId={{6A8FB444-351D-4D08-9692-2BFF43D7A320}
 AppName=Ledger
-AppVersion=0.2.0-beta.3
+AppVersion=0.2.0-beta.4
 AppPublisher=Qira LLC
 AppPublisherURL=https://ledger.imagineqira.com/
 AppSupportURL=https://ledger.imagineqira.com/join/
@@ -37,6 +37,8 @@ ArchitecturesInstallIn64BitMode=x64compatible
 Source: "{#SourceRoot}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 [Icons]
 Name: "{autoprograms}\Ledger"; Filename: "{app}\Ledger.exe"; WorkingDir: "{app}"
+[UninstallRun]
+Filename: "{app}\Ledger.exe"; Parameters: "--disable-background"; Flags: runhidden waituntilterminated; RunOnceId: "RevokeLedgerLocalBackground"
 [Run]
 Filename: "{app}\Ledger.exe"; Description: "Open Ledger"; Flags: nowait postinstall skipifsilent
 ; User activity lives in %LOCALAPPDATA%\Ledger, outside the install directory.

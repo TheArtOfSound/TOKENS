@@ -49,6 +49,7 @@ GETTING STARTED
   join          Guided private setup and optional publication
   init          Create a Ledger workspace
   collect       Measure your local AI usage and sign a snapshot
+  background-off  Revoke local background collection and remove its schedule
   publish       Publish a reviewed signed snapshot through Ledger
   pair          Connect your device to your Qira account
   list-me       Legacy GitHub directory enrollment
@@ -160,6 +161,12 @@ async function main(): Promise<void> {
     return;
   }
 
+  if(command==='background-tick'||command==='background-off'){
+    process.env.LEDGER_BUNDLED='1';
+    process.env.LEDGER_CLI_ENTRY=path.resolve(process.argv[1]!);
+    // Scheduled tasks have an explicit workspace working directory.
+    if(command==='background-tick')process.env.LEDGER_WORKSPACE=process.cwd();
+  }
   // Bundled launchers always use a persistent user-owned workspace. Internal
   // subprocesses inherit the same absolute workspace and executable.
   if (process.env.LEDGER_BUNDLED === '1') {
@@ -205,11 +212,41 @@ async function main(): Promise<void> {
     case 'init':
       init();
       return;
-    case 'collect':
-      await import('./collectV2.js');
+    case 'background-off': {
+      const {disableBackground}=await import('./lib/background.js');
+      disableBackground();
+      console.log('Persistent local collection permission revoked.');
       return;
+    }
+    case 'background-tick': {
+      const {backgroundAllowed,recordBackgroundResult}=await import('./lib/background.js');
+      if(!backgroundAllowed())return;
+      const {withCollectionLockAsync}=await import('./lib/collectionLock.js');
+      try{
+        await withCollectionLockAsync(async()=>{
+          if(!backgroundAllowed())return;
+          process.env.LEDGER_INTERNAL_COLLECT='1';
+          process.env.TOKENS_CCUSAGE_ONLINE='0';
+          await import('./collectV2.js');
+          recordBackgroundResult(process.exitCode?'failed':'completed');
+        });
+      }catch{recordBackgroundResult('paused');}
+      return;
+    }
+    case 'collect': {
+      if(process.env.LEDGER_BUNDLED!=='1'){await import('./collectV2.js');return;}
+      const {withCollectionLockAsync}=await import('./lib/collectionLock.js');
+      await withCollectionLockAsync(async()=>{
+        process.env.LEDGER_INTERNAL_COLLECT='1';
+        await import('./collectV2.js');
+      });
+      return;
+    }
     case 'ingest':
-      await import('./ingest.js');
+      if(process.env.LEDGER_BUNDLED==='1'&&process.env.LEDGER_INTERNAL_COLLECT!=='1'){
+        const {withCollectionLockAsync}=await import('./lib/collectionLock.js');
+        await withCollectionLockAsync(()=>import('./ingest.js'));
+      }else await import('./ingest.js');
       return;
     case 'list-me':
       await import('./listMe.js');

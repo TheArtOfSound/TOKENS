@@ -7,6 +7,8 @@ import { homedir } from 'node:os';
 import { SOURCE_DISCLOSURES, loadConsent, saveConsentOrThrow, type SourceKey } from './lib/consent';
 import { verifySnapshot, loadOrCreateDeviceKey, publicKeyFrom, signStatement } from './lib/signing';
 import { renderDesktop } from './desktopView';
+import { backgroundStatus,enableBackground,disableBackground } from './lib/background';
+import { withCollectionLock } from './lib/collectionLock';
 
 const ORIGIN='https://ledger.imagineqira.com';
 const root=process.cwd();
@@ -54,7 +56,7 @@ function getState(){
       enabled: d.key!=='imported'&&config.createdBy==='user'&&config.sources[d.key]===true})),
     job, snapshot:valid?{tokens:s.totals?.totalTokens??0,days:s.profile?.activity?.activeDays??null,
       providers:Object.keys(s.providers??{}),generatedAt:s.generatedAt,digest:s.signature.payloadSha256}:null,
-    paired:existsSync(credentialFile), autoRefresh:!!refreshTimer,refreshNextAt,publicRefresh,syncMessage};
+    paired:existsSync(credentialFile), autoRefresh:!!refreshTimer,refreshNextAt,publicRefresh,syncMessage,background:backgroundStatus()};
 }
 function reply(res:ServerResponse,status:number,data:unknown){
   res.writeHead(status,{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'});
@@ -91,6 +93,8 @@ function measure(data:any){
   const selected=Array.isArray(data.sources)?data.sources:[];
   if(!name||name.length>60||name==='Your Name'||!/^[a-z0-9][a-z0-9-]{1,38}$/.test(handle))throw new Error('Enter a name and a 2–39 character handle.');
   if(data.consent!==true||!selected.length||selected.some((k:unknown)=>typeof k!=='string'||!disclosures.some(d=>d.key===k)))throw new Error('Choose sources and explicitly approve local measurement.');
+  withCollectionLock(()=>{
+  if(backgroundStatus().configured)disableBackground();
   const existing=read(profileFile)||{};
   save(profileFile,{...existing,displayName:name,handle,headline:existing.headline||'AI activity record'});
   const {config}=loadConsent();
@@ -100,6 +104,7 @@ function measure(data:any){
   // This graphical workflow never activates the legacy publication route.
   delete config.directoryListing;
   saveConsentOrThrow(config);
+  });
   stopRefresh();
   launchCollection();
 }
@@ -117,6 +122,7 @@ function setRefresh(data:any){
   if(data.enabled===false){stopRefresh();return {enabled:false};}
   if(data.enabled!==true||data.consent!==true)throw new Error('Explicit automatic local refresh consent is required.');
   if(job.state==='running')throw new Error('Wait for measurement to finish.');
+  if(backgroundStatus().enabled)throw Error('Stop persistent local measurement before using session refresh.');
   const scope=approvedScope();
   snapshot();
   stopRefresh();
@@ -232,9 +238,18 @@ const server=createServer(async(req,res)=>{
   mutation=true;
   try{
     const data=await body(req);
-    if(job.state==='running' && route!=='/api/quit' && route!=='/api/refresh' && route!=='/api/public-refresh')throw new Error('Wait for local measurement to finish.');
+    if(job.state==='running' && route!=='/api/quit' && route!=='/api/refresh' && route!=='/api/public-refresh' && route!=='/api/background')throw new Error('Wait for local measurement to finish.');
     if(route==='/api/measure'){measure(data);reply(res,200,{ok:true});}
     else if(route==='/api/refresh'){reply(res,200,setRefresh(data));}
+    else if(route==='/api/background'){
+      if(data.enabled===false){reply(res,200,disableBackground());}
+      else {
+        if(data.enabled!==true||job.state==='running')throw Error('Finish current measurement before enabling background collection.');
+        snapshot();
+        const result=withCollectionLock(()=>enableBackground(data.consent));
+        stopRefresh();reply(res,200,result);
+      }
+    }
     else if(route==='/api/public-refresh'){if(job.state==='running'&&data.enabled!==false)throw new Error('Wait for measurement to finish.');reply(res,200,await enablePublicRefresh(data));}
     else if(route==='/api/pair/start'){reply(res,200,await startPair());}
     else if(route==='/api/pair/claim'){reply(res,200,await claimPair());}
