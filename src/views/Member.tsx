@@ -31,6 +31,7 @@ interface State {
 }
 
 export function Member({ handle }: { handle: string }) {
+  const [attempt,setAttempt]=useState(0);
   const [state, setState] = useState<State>({ status: 'loading', signature: 'checking' });
 
   useEffect(() => {
@@ -81,7 +82,7 @@ export function Member({ handle }: { handle: string }) {
     return () => {
       cancelled = true;
     };
-  }, [handle]);
+  }, [handle,attempt]);
 
   if (state.status === 'loading') {
     return (
@@ -114,11 +115,10 @@ export function Member({ handle }: { handle: string }) {
       <section className="panel wide-panel">
         <h2>Profile unavailable</h2>
         <p className="muted">
-          This member's snapshot could not be fetched ({state.message}). They host their own data, so it may be
-          temporarily offline.
+          This public record could not be loaded. It may be temporarily unavailable.
         </p>
         <p>
-          <a href={href({ name: 'directory' })}>Back to people</a>
+          <button type="button" className="btn btn-primary" onClick={()=>setAttempt(v=>v+1)}>Try again</button> <a href={href({ name: 'directory' })}>Back to people</a>
         </p>
       </section>
     );
@@ -126,6 +126,7 @@ export function Member({ handle }: { handle: string }) {
 
   const profile = state.snapshot.profile;
   const failed = state.signature === 'invalid';
+  const hosted = state.member.snapshotUrl.startsWith('/api/publish/v1/snapshots/')||state.member.snapshotUrl.startsWith('https://ledger.imagineqira.com/api/publish/v1/snapshots/');
 
   return (
     <>
@@ -166,16 +167,17 @@ export function Member({ handle }: { handle: string }) {
             claimAuthority={state.snapshot.claimAuthority}
             durability={state.snapshot.durability}
             telemetry={state.snapshot.telemetry}
+            snapshotUrl={state.member.snapshotUrl}
           />
 
-          <div className="jcard jcard-pad" style={{ marginTop: 12 }}>
-            <h2 className="jcard-title">What happens after they publish</h2>
+          <details className="jcard jcard-pad customer-profile-details" style={{ marginTop: 12 }}>
+            <summary>Invite this person to an opportunity</summary>
             <p className="muted">
               Invite this person to paid evaluations, research, beta programs, contracts, or interviews.
               Compensation, time, and scope are required — activity volume is not a substitute for terms.
             </p>
             <InviteForm handle={handle} displayName={state.member.displayName} />
-          </div>
+          </details>
         </ErrorBoundary>
       ) : (
         <section className="panel wide-panel">
@@ -184,8 +186,8 @@ export function Member({ handle }: { handle: string }) {
         </section>
       )}
 
-      <section className="panel wide-panel">
-        <h2>Provenance</h2>
+      <details className="panel customer-profile-details">
+        <summary>Record source and verification</summary>
         <div className="kv">
           <div>
             <span>Snapshot source</span>
@@ -193,8 +195,8 @@ export function Member({ handle }: { handle: string }) {
               {(() => {
                 const safe = safeUrl(state.member.snapshotUrl);
                 return safe
-                  ? <a href={safe.href} {...linkProps(safe)}>self-hosted by member</a>
-                  : <span>self-hosted by member</span>;
+                  ? <a href={safe.href} {...linkProps(safe)}>{hosted?'Hosted by Ledger':'Member-provided source'}</a>
+                  : <span>{hosted?'Hosted by Ledger':'Member-provided source'}</span>;
               })()}
             </strong>
           </div>
@@ -217,7 +219,7 @@ export function Member({ handle }: { handle: string }) {
           identity, authorship, skill, source honesty, permission, or outcomes.{' '}
           <a href={href({ name: 'verify' })}>How signatures work</a>
         </p>
-      </section>
+      </details>
     </>
   );
 }
