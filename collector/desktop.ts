@@ -10,6 +10,7 @@ import { renderDesktop } from './desktopView';
 import { backgroundStatus,enableBackground,disableBackground } from './lib/background';
 import { withCollectionLock } from './lib/collectionLock';
 import { RELEASE_TAG,checkUpdate } from './lib/releaseInfo';
+import { activityHistory } from './lib/activityHistory';
 
 const ORIGIN='https://ledger.imagineqira.com';
 const root=process.cwd();
@@ -59,7 +60,7 @@ function getState(){
     canRefresh:config.createdBy==='user'&&!!profile.displayName&&!!profile.handle&&disclosures.some(d=>d.key!=='imported'&&d.key!=='projectScan'&&config.sources[d.key]===true),
     diagnostics:{record:!existsSync(snapshotFile)?'missing':valid?'valid':'invalid_or_outdated',consent:config.createdBy==='user'?'approved':'not_approved',device:existsSync(credentialFile)?'credential_saved':'not_paired',detected:disclosures.filter(d=>d.key!=='imported'&&roots[d.key]?.some(p=>existsSync(p))).length},
     job, snapshot:valid?{tokens:s.totals?.totalTokens??0,days:s.profile?.activity?.activeDays??null,
-      providers:Object.keys(s.providers??{}),generatedAt:s.generatedAt,digest:s.signature.payloadSha256}:null,
+      providers:Object.keys(s.providers??{}),generatedAt:s.generatedAt,digest:s.signature.payloadSha256,history:config.fields.daily===true?activityHistory(s):null}:null,
     paired:existsSync(credentialFile), autoRefresh:!!refreshTimer,refreshNextAt,publicRefresh,syncMessage,background:backgroundStatus()};
 }
 function reply(res:ServerResponse,status:number,data:unknown){
