@@ -41,7 +41,7 @@ const JS = `
 const token=location.hash.slice(1)||sessionStorage.getItem('ledger-local-session')||'';
 if(/^[a-f0-9]{64}$/.test(token)){sessionStorage.setItem('ledger-local-session',token);history.replaceState(null,'',location.pathname);}
 const el=id=>document.getElementById(id);
-let reviewed=null,timer=null,initialized=false,currentPage=null,lastState=null,pending=new Set(),goToOverview=false,polling=false;
+let reviewed=null,timer=null,initialized=false,currentPage=null,lastState=null,pending=new Set(),goToOverview=false,polling=false,closed=false;
 function showPage(page){if(!['overview','setup','sharing','settings'].includes(page))return;currentPage=page;document.querySelectorAll('[data-screen]').forEach(s=>s.hidden=s.dataset.screen!==page);document.querySelectorAll('nav [data-page]').forEach(b=>{if(b.dataset.page===page)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});}
 document.querySelectorAll('[data-page]').forEach(b=>b.addEventListener('click',()=>showPage(b.dataset.page)));
 async function api(route,data){
@@ -50,7 +50,7 @@ async function api(route,data){
 }
 function showError(err){el('error').textContent=err.message||String(err);}
 function text(id,value){el(id).textContent=value;}
-function bind(id,fn){el(id).addEventListener('click',async()=>{if(pending.has(id))return;el('error').textContent='';pending.add(id);el(id).disabled=true;try{await fn();}catch(e){showError(e);}finally{pending.delete(id);el(id).disabled=false;if(lastState)paintButtons(lastState);}});}
+function bind(id,fn){el(id).addEventListener('click',async()=>{if(pending.has(id))return;el('error').textContent='';pending.add(id);el(id).disabled=true;try{await fn();}catch(e){showError(e);}finally{pending.delete(id);if(!closed){el(id).disabled=false;if(lastState)paintButtons(lastState);}}});}
 function paintButtons(s){const busy=s.job.state==='running';for(const id of ['measure','measure-again','review','publish','pair','claim','enable-refresh','enable-background','enable-sync','quit'])el(id).disabled=busy||pending.has(id);for(const id of ['stop-refresh','stop-background','stop-sync','check-update'])el(id).disabled=pending.has(id);}
 function populate(s){
   lastState=s;
@@ -94,12 +94,12 @@ function populate(s){
   text('refresh-status',s.autoRefresh?'Local refresh enabled · next check '+new Date(s.refreshNextAt).toLocaleTimeString():'Automatic local refresh is off.');
   if(s.paired){el('pair').textContent='Reconnect device';text('pair-status','Device credential saved. Review your record to check account access.');}
 }
-async function refresh(){if(polling)return;polling=true;try{populate(await api('state'));}finally{polling=false;}}
+async function refresh(){if(polling||closed)return;polling=true;try{const s=await api('state');if(!closed)populate(s);}finally{polling=false;}}
 let customHandle=false;el('handle').addEventListener('input',()=>{customHandle=true;});
 el('name').addEventListener('input',()=>{if(!customHandle)el('handle').value=el('name').value.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,39);});
 bind('measure',async()=>{reviewed=null;el('review-info').hidden=true;await api('measure',{name:el('name').value,handle:el('handle').value,sources:[...document.querySelectorAll('.source-check:checked')].map(x=>x.value),consent:el('allow').checked});goToOverview=true;await refresh();});
 bind('measure-again',async()=>{reviewed=null;el('review-info').hidden=true;await api('measure-again',{});await refresh();});
-bind('check-update',async()=>{text('update-status','Checking public release metadata…');el('update-link').hidden=true;try{const r=await api('check-update',{});text('update-status',r.status==='available'?'Update available: '+r.latest:r.status==='current'?'No newer matching release found.':'No verified matching package found.');el('update-link').hidden=r.status==='current';}catch(e){text('update-status','Could not check for updates.');el('update-link').hidden=false;throw e;}});
+bind('check-update',async()=>{text('update-status','Checking public release metadata…');el('update-link').hidden=true;try{const r=await api('check-update',{});text('update-status',r.status==='available'?'Update available: '+r.latest:r.status==='current'?'No newer matching release found.':'No verified matching package found.');el('update-link').href=r.status==='available'&&typeof r.releaseUrl==='string'&&r.releaseUrl.startsWith('https://github.com/TheArtOfSound/TOKENS/releases/tag/v0.2.0-portable.')?r.releaseUrl:'https://ledger.imagineqira.com/join/';el('update-link').hidden=r.status==='current';}catch(e){text('update-status','Could not check for updates.');el('update-link').hidden=false;throw e;}});
 bind('enable-sync',async()=>{await api('public-refresh',{enabled:true,consent:el('sync-consent').checked});await refresh();});
 bind('stop-sync',async()=>{await api('public-refresh',{enabled:false});el('sync-consent').checked=false;await refresh();});
 bind('enable-background',async()=>{await api('background',{enabled:true,consent:el('background-consent').checked});await refresh();});
@@ -110,6 +110,6 @@ bind('pair',async()=>{const p=await api('pair/start',{});el('key').textContent=p
 bind('claim',async()=>{const p=await api('pair/claim',{});text('pair-status',p.status==='paired'?'Device connected.':'Approval pending.');await refresh();});
 bind('review',async()=>{reviewed=await api('review',{});text('public-handle','Public handle: @'+reviewed.handle);const s=reviewed.snapshot;const fields=Array.isArray(s.privacy?.fieldsPublished)?s.privacy.fieldsPublished.join(', '):'See exact record';text('review-summary','Name: '+(s.profile?.identity?.displayName||'Not included')+'\\nTools: '+Object.keys(s.providers||{}).join(', ')+'\\nReported tokens: '+Number(s.totals?.totalTokens||0).toLocaleString()+'\\nPublished fields: '+fields);text('payload',JSON.stringify(reviewed.snapshot,null,2));el('publish-consent').checked=false;el('review-info').hidden=false;});
 bind('publish',async()=>{if(!reviewed||!el('publish-consent').checked)throw new Error('Review and explicitly approve the snapshot.');const r=await api('publish',{handle:reviewed.handle,digest:reviewed.digest,consent:true});text('publication','Published and verified.');el('profile-link').href=r.url;el('profile-link').hidden=false;el('review-info').hidden=true;reviewed=null;});
-bind('quit',async()=>{await api('quit',{});clearInterval(timer);sessionStorage.removeItem('ledger-local-session');el('quit').hidden=true;document.querySelector('main').textContent='Ledger session closed. Your records remain on this device. Any separately authorized background measurement continues until you disable it.';});
+bind('quit',async()=>{await api('quit',{});closed=true;clearInterval(timer);sessionStorage.removeItem('ledger-local-session');el('quit').hidden=true;document.querySelector('main').textContent='Ledger session closed. Your records remain on this device. Any separately authorized background measurement continues until you disable it.';});
 if(!/^[a-f0-9]{64}$/.test(token))showError(new Error('Open Ledger from its launcher to start a private session.'));else {refresh().catch(showError);timer=setInterval(()=>refresh().catch(()=>{}),2000);}
 `;
