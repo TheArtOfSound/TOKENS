@@ -3,7 +3,7 @@ import { LocalSnapshotPreview } from './LocalSnapshotPreview';
 import { href } from '../lib/router';
 
 const RELEASE='https://github.com/TheArtOfSound/TOKENS/releases';
-const TAG='v0.2.0-portable.1';
+const TAG='v0.2.0-portable.2';
 const PACKAGES=[
   {id:'windows',name:'Windows',arch:'64-bit Intel / AMD',asset:'ledger-win32-x64.zip',instructions:'Extract the ZIP, open Ledger.cmd, and follow the local graphical setup.'},
   {id:'mac',name:'macOS',arch:'Apple Silicon (M-series)',asset:'ledger-darwin-arm64.tar.gz',instructions:'Extract the archive and run ./ledger from its folder. The graphical interface opens in your browser.'},
