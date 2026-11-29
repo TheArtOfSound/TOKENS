@@ -26,27 +26,13 @@ export interface LedgerSourceResult {
   imported: ImportedSource[];
 }
 
-function guessProviderForModel(model: string): Provider {
-  const m = model.toLowerCase();
-  if (m.includes('codex') || m.startsWith('gpt-') || m.startsWith('o1') || m.startsWith('o3') || m.startsWith('o4')) {
-    return 'codex';
-  }
-  if (m.includes('claude') || m.startsWith('opus') || m.startsWith('sonnet') || m.startsWith('haiku')) {
-    return 'claude';
-  }
-  if (m.includes('grok')) return 'grok';
-  if (m.includes('kimi') || m.includes('moonshot')) return 'kimi';
-  if (m.includes('gemini')) return 'gemini';
-  if (m.includes('qwen')) return 'qwen';
-  return 'unknown';
-}
-
-export function readLedgerDaily(ledgerFile?: string): LedgerSourceResult {
+export function readLedgerDaily(ledgerFile?: string, enabledProviders?: readonly string[]): LedgerSourceResult {
   const ledger = ledgerFile ? new Ledger(ledgerFile) : new Ledger();
   try {
     ledger.migrate();
     const imported = ledger.importedSources();
-    const eventCount = ledger.eventCount('local_log');
+    const daily = ledger.dailyTotals(enabledProviders);
+    const eventCount = daily.reduce((sum,row)=>sum+Number(row.eventCount),0);
     if (eventCount === 0) {
       return {
         rows: [],
@@ -58,13 +44,12 @@ export function readLedgerDaily(ledgerFile?: string): LedgerSourceResult {
     }
 
     const modelsByProvider = new Map<string, Set<string>>();
-    for (const model of ledger.modelsUsed()) {
-      const provider = guessProviderForModel(model);
+    for (const {provider,model} of ledger.modelsByProvider(enabledProviders)) {
       if (!modelsByProvider.has(provider)) modelsByProvider.set(provider, new Set());
       modelsByProvider.get(provider)!.add(model);
     }
 
-    const rows: NormalizedDaily[] = ledger.dailyTotals().map((row) => {
+    const rows: NormalizedDaily[] = daily.map((row) => {
       const provider = (sanitizeProvider(row.provider) ?? 'unknown') as Provider;
       const inputTokens = Number(row.inputTokens) || 0;
       const outputTokens = Number(row.outputTokens) || 0;
