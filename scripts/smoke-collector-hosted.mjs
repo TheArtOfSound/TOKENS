@@ -1,8 +1,10 @@
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
 import { verifyHostedSnapshot } from '../edge/ledger-account/validate-snapshot.mjs';
 const root=mkdtempSync(path.join(tmpdir(),'ledger-collector-fixture-'));
 const packageRoot=path.resolve('dist-portable','ledger-'+process.platform+'-'+process.arch);
@@ -47,4 +49,35 @@ try{
   assert.ok(scoped.privacy.sourcesDisabled.includes('claude'));
   assert.equal(await verifyHostedSnapshot(scoped),true);
   console.log('Disabled historical source excluded from daily, totals, and telemetry.');
+  // Test a new process launched by an OS scheduler, without registering a real
+  // scheduled task on the CI host. The grant is a synthetic test fixture.
+  const statusPath=path.join(root,'.tokens-cache','background-status.json');
+  const grantPath=path.join(root,'profile','background-local.json');
+  const tick=()=>execFileSync(runtime,[entry,'background-tick'],{cwd:root,env:nextEnv,stdio:'inherit',timeout:120000});
+  tick();
+  assert.equal(existsSync(statusPath),false,'No permission means no scheduled measurement');
+  const profile=JSON.parse(readFileSync(path.join(root,'profile','profile.json'),'utf8'));
+  const saved=JSON.parse(readFileSync(consentPath,'utf8'));
+  const overrides=Object.fromEntries(Object.entries(nextEnv).filter(([k])=>/^(TOKENS_|QIRA_SCAN_ROOTS$|CODEX_HOME$|KIMI_DATA_DIR$|CCUSAGE_BIN$)/.test(k)).sort(([a],[b])=>a.localeCompare(b)));
+  const scope=createHash('sha256').update(JSON.stringify({profile,sources:saved.sources,fields:saved.fields,overrides})).digest('hex');
+  writeFileSync(grantPath,JSON.stringify({version:1,scope,localOnly:true}));
+  tick();
+  assert.equal(JSON.parse(readFileSync(statusPath,'utf8')).state,'completed');
+  const lock=new DatabaseSync(path.join(root,'.tokens-cache','collection-lock.sqlite'));
+  lock.exec('BEGIN IMMEDIATE');
+  try{
+    tick();
+    assert.equal(JSON.parse(readFileSync(statusPath,'utf8')).state,'paused');
+    assert.throws(()=>execFileSync(runtime,[entry,'collect'],{cwd:root,env:nextEnv,stdio:'pipe',timeout:120000}));
+  }finally{lock.exec('ROLLBACK');lock.close();}
+  tick();
+  assert.equal(JSON.parse(readFileSync(statusPath,'utf8')).state,'completed');
+  const before=readFileSync(statusPath,'utf8');
+  saved.sources.codex=false;writeFileSync(consentPath,JSON.stringify(saved));
+  tick();
+  assert.equal(readFileSync(statusPath,'utf8'),before,'Source withdrawal invalidates background permission');
+  rmSync(grantPath);
+  tick();
+  assert.equal(readFileSync(statusPath,'utf8'),before,'Revocation prevents future scheduled runs');
+  console.log('Persistent local grant, restart, lock contention, source withdrawal, and revocation verified.');
 }finally{rmSync(root,{recursive:true,force:true});}
