@@ -52,7 +52,23 @@ try{
     run('codesign',['--force','--deep','--sign','-',app]);
     run('codesign',['--verify','--deep','--strict',app]);
     const dmg=path.join(out,'ledger-darwin-'+arch+'.dmg');
-    run('hdiutil',['create','-volname','Ledger','-srcfolder',stage,'-format','UDZO','-ov',dmg]);
+    // Auto-sizing -srcfolder can underestimate space for a large signed Node
+    // executable. Allocate an explicit HFS+ image, copy, then compress it.
+    const stagingDmg=path.join(work,'staging.dmg'), stagingMount=path.join(work,'staging-mounted');
+    mkdirSync(stagingMount);
+    run('df',['-h',work,out]);
+    const usedKb=Number(execFileSync('du',['-sk',stage],{encoding:'utf8'}).trim().split(/\s+/)[0]);
+    if(!Number.isFinite(usedKb)||usedKb<=0)throw Error('Cannot measure staged application.');
+    const imageMiB=Math.max(256,Math.ceil(usedKb/1024*1.5)+64);
+    run('hdiutil',['create','-size',imageMiB+'m','-fs','HFS+','-volname','Ledger','-format','UDRW',stagingDmg]);
+    run('hdiutil',['attach',stagingDmg,'-nobrowse','-mountpoint',stagingMount]);
+    try{
+      run('ditto',[app,path.join(stagingMount,'Ledger.app')]);
+      run('ln',['-s','/Applications',path.join(stagingMount,'Applications')]);
+      run('codesign',['--verify','--deep','--strict',path.join(stagingMount,'Ledger.app')]);
+    }finally{run('hdiutil',['detach',stagingMount]);}
+    run('hdiutil',['convert',stagingDmg,'-format','UDZO','-o',dmg]);
+    rmSync(stagingDmg,{force:true});
     const mount=path.join(work,'mounted');mkdirSync(mount);
     run('hdiutil',['attach',dmg,'-readonly','-nobrowse','-mountpoint',mount]);
     try{
@@ -68,7 +84,7 @@ try{
     copyFileSync('packaging/linux/ledger.desktop',path.join(desktop,'ledger.desktop'));
     copyFileSync('packaging/linux/ledger.svg',path.join(icon,'ledger.svg'));
     writeFileSync(path.join(control,'control'),[
-      'Package: ledger-qira','Version: 0.2.0~beta4','Section: utils','Priority: optional',
+      'Package: ledger-qira','Version: 0.2.0~beta5','Section: utils','Priority: optional',
       'Architecture: '+(arch==='arm64'?'arm64':'amd64'),'Maintainer: Qira LLC <support@imagineqira.com>',
       'Depends: libc6 (>= 2.28), libstdc++6, xdg-utils','Homepage: https://ledger.imagineqira.com/',
       'Description: Local-first AI activity evidence collector',
