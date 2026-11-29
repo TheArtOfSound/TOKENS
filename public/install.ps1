@@ -75,3 +75,15 @@ Write-Host ''
 Info 'Open guide: https://ledger.imagineqira.com/join'
 Info "Uninstall: Remove-Item -Recurse -Force `"$InstallDir`""
 Write-Host ''
+
+# Interactive setup is optional and never implies permission to read or publish.
+if ([Environment]::UserInteractive -and -not [Console]::IsInputRedirected -and $env:TOKENS_INSTALL_ONLY -ne '1') {
+  $answer = Read-Host 'Open Ledger setup now? [Y/n]'
+  if ($answer -eq '' -or $answer -match '^(y|yes)$') {
+    Push-Location $InstallDir
+    try {
+      npm run join
+      if ($LASTEXITCODE -ne 0) { Write-Host 'Setup did not finish. Your installation remains intact.'; exit 1 }
+    } finally { Pop-Location }
+  }
+}
