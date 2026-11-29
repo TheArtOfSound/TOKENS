@@ -472,7 +472,7 @@ function SiteFooter() {
 const NAV_LINKS: Array<{ route: Parameters<typeof href>[0]; label: string }> = [
   { route: { name: 'directory' }, label: 'People' },
   { route: { name: 'employer' }, label: 'For employers' },
-  { route: { name: 'verify' }, label: 'Trust & privacy' },
+  { route: { name: 'privacy' }, label: 'Privacy' },
 ];
 
 function SiteHeader({ routeName }: { routeName: string }) {
