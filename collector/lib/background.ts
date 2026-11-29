@@ -35,7 +35,7 @@ export function localScope(){
 export function backgroundStatus(){
   const grant=read(grantPath);
   let enabled=false;
-  try{enabled=grant?.version===1&&grant.scope===localScope();}catch{}
+  try{enabled=grant?.version===1&&grant.localOnly===true&&grant.scope===localScope();}catch{}
   return {enabled,configured:!!grant,last:read(statusPath)};
 }
 export function revokeLocalGrant(){
@@ -106,7 +106,6 @@ function removeSchedule(){
   }else if(process.platform==='linux'){
     const dir=path.join(process.env.XDG_CONFIG_HOME||path.join(homedir(),'.config'),'systemd','user');
     const stopped=bestEffort('systemctl',['--user','disable','--now',unit+'.timer']);
-    bestEffort('systemctl',['--user','stop',unit+'.service']);
     for(const ext of ['.timer','.service'])rmSync(path.join(dir,unit+ext),{force:true});
     bestEffort('systemctl',['--user','daemon-reload']);return stopped;
   }
