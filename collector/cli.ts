@@ -45,6 +45,7 @@ USAGE
   ledger <command>
 
 GETTING STARTED
+  desktop       Open the local graphical application (portable build)
   join          Guided private setup and optional publication
   init          Create a Ledger workspace
   collect       Measure your local AI usage and sign a snapshot
@@ -148,7 +149,7 @@ function init(): void {
 }
 
 async function main(): Promise<void> {
-  const command = process.argv[2] ?? (process.env.LEDGER_BUNDLED === '1' ? 'join' : undefined);
+  const command = process.argv[2] ?? (process.env.LEDGER_BUNDLED === '1' ? 'desktop' : undefined);
 
   if (!command || command === '--help' || command === '-h' || command === 'help') {
     console.log(USAGE);
@@ -178,6 +179,10 @@ async function main(): Promise<void> {
     }
   }
   switch (command) {
+    case 'desktop':
+      if (process.env.LEDGER_BUNDLED !== '1') throw new Error('Use the portable Ledger launcher for desktop mode.');
+      await import('./desktop.js');
+      return;
     case 'join':
       await import('./join.js');
       return;
