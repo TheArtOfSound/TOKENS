@@ -10,7 +10,7 @@ static class LedgerLauncher {
             string root = AppDomain.CurrentDomain.BaseDirectory;
             string entry = Path.Combine(root, "app", "ledger.js");
             ProcessStartInfo info = new ProcessStartInfo(Path.Combine(root, "runtime", "node.exe"));
-            info.Arguments = "\"" + entry + "\" " + (args.Length == 1 && args[0] == "--version" ? "--version" : "desktop");
+            info.Arguments = "\"" + entry + "\" " + (args.Length == 1 && args[0] == "--version" ? "--version" : args.Length == 1 && args[0] == "--disable-background" ? "background-off" : "desktop");
             info.WorkingDirectory = root;
             info.UseShellExecute = false;
             info.CreateNoWindow = true;
