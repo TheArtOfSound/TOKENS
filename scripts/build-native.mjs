@@ -8,10 +8,25 @@ import path from 'node:path';
 const root=process.cwd(), platform=process.platform, arch=process.arch;
 const src=path.resolve('dist-portable','ledger-'+platform+'-'+arch), out=path.resolve('release-assets');
 const work=mkdtempSync(path.join(tmpdir(),'ledger-native-'));
+const mountedImages=new Set();
 const run=(command,args,options={})=>execFileSync(command,args,{stdio:'inherit',timeout:180000,...options});
 const checksum=file=>writeFileSync(file+'.sha256',createHash('sha256').update(readFileSync(file)).digest('hex')+'  '+path.basename(file)+'\n');
 const copy=(a,b)=>cpSync(a,b,{recursive:true});
 const envFor=(dir,workspace)=>({...process.env,LEDGER_BUNDLED:'1',LEDGER_CLI_ENTRY:path.join(dir,'app','ledger.js'),LEDGER_WORKSPACE:workspace,LEDGER_DESKTOP_NO_OPEN:'1'});
+function attachImage(image,mount,readOnly=false){
+  // Remember a possibly mounted filesystem even if hdiutil reports an error
+  // after attaching. Never recursively delete a still-mounted image.
+  mountedImages.add(mount);
+  run('hdiutil',['attach',image,...(readOnly?['-readonly']:[]),'-nobrowse','-mountpoint',mount]);
+}
+function detachImage(mount){
+  let last;
+  for(let attempt=0;attempt<5;attempt++){
+    try{run('hdiutil',['detach',mount]);mountedImages.delete(mount);return;}
+    catch(error){last=error;if(attempt<4)Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,1000*(attempt+1));}
+  }
+  throw last;
+}
 function smoke(dir){
   run(process.execPath,['scripts/smoke-desktop.mjs'],{env:{...process.env,LEDGER_PACKAGE_ROOT:dir}});
 }
@@ -61,20 +76,20 @@ try{
     if(!Number.isFinite(usedKb)||usedKb<=0)throw Error('Cannot measure staged application.');
     const imageMiB=Math.max(256,Math.ceil(usedKb/1024*1.5)+64);
     run('hdiutil',['create','-size',imageMiB+'m','-fs','HFS+','-volname','Ledger',stagingDmg]);
-    run('hdiutil',['attach',stagingDmg,'-nobrowse','-mountpoint',stagingMount]);
+    attachImage(stagingDmg,stagingMount);
     try{
       run('ditto',[app,path.join(stagingMount,'Ledger.app')]);
       run('ln',['-s','/Applications',path.join(stagingMount,'Applications')]);
       run('codesign',['--verify','--deep','--strict',path.join(stagingMount,'Ledger.app')]);
-    }finally{run('hdiutil',['detach',stagingMount]);}
+    }finally{detachImage(stagingMount);}
     run('hdiutil',['convert',stagingDmg,'-format','UDZO','-o',dmg]);
     rmSync(stagingDmg,{force:true});
     const mount=path.join(work,'mounted');mkdirSync(mount);
-    run('hdiutil',['attach',dmg,'-readonly','-nobrowse','-mountpoint',mount]);
+    attachImage(dmg,mount,true);
     try{
       run(path.join(mount,'Ledger.app','Contents','MacOS','Ledger'),['--version'],{env:envFor(payload,path.join(work,'workspace'))});
       smoke(path.join(mount,'Ledger.app','Contents','Resources','collector'));
-    }finally{run('hdiutil',['detach',mount]);}
+    }finally{detachImage(mount);}
     checksum(dmg);
   }else if(platform==='linux'){
     const stage=path.join(work,'deb'), payload=path.join(stage,'opt','ledger'), control=path.join(stage,'DEBIAN');
@@ -98,4 +113,7 @@ try{
     checksum(deb);
   }else throw Error('Unsupported target '+platform);
   console.log('Native package built and packaged runtime verified: '+platform+' '+arch);
-}finally{rmSync(work,{recursive:true,force:true});}
+}finally{
+  if(mountedImages.size===0)rmSync(work,{recursive:true,force:true});
+  else console.error('Preserving temporary image directory because unmount could not be confirmed.');
+}
