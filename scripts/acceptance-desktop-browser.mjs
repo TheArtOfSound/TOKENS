@@ -52,6 +52,16 @@ try{
   await page.locator('#activity').waitFor({state:'visible'});
   assert.equal(await page.locator('#tokens').innerText(),'150');
   assert.equal(await page.locator('#tool-count').innerText(),'1');
+  assert.equal(await page.locator('#history-total').innerText(),'150');
+  assert.equal(await page.locator('#history-table tr').count(),30);
+  assert.equal(await page.locator('#provider-breakdown .provider-row').count(),1);
+  await page.locator('#history-range').selectOption('7');
+  assert.equal(await page.locator('#history-table tr').count(),7);
+  assert.equal(await page.locator('#history-total').innerText(),'150');
+  await page.locator('#history-range').selectOption('90');
+  assert.equal(await page.locator('#history-table tr').count(),90);
+  assert.equal(await page.locator('#history-total').innerText(),'150');
+  await page.locator('#history-range').selectOption('30');
   const raw=readFileSync(path.join(root,'public','data','latest.json'),'utf8');
   assert.ok(!raw.includes('PRIVATE_FIXTURE_MUST_NOT_PUBLISH'));
   assert.equal(await page.locator('#setup').isVisible(),false);
