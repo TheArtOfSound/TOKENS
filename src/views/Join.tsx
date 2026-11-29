@@ -3,8 +3,8 @@ import { LocalSnapshotPreview } from './LocalSnapshotPreview';
 import { href } from '../lib/router';
 
 const RELEASE='https://github.com/TheArtOfSound/TOKENS/releases';
-const TAG='v0.2.0-portable.3';
-const FALLBACK_TAG='v0.2.0-portable.2';
+const TAG='v0.2.0-portable.4';
+const FALLBACK_TAG='v0.2.0-portable.3';
 const PACKAGES=[
   {id:'windows',name:'Windows',architectures:[
     {id:'x64',label:'Intel / AMD (64-bit)',portable:'ledger-win32-x64.zip',native:'ledger-win32-x64-setup.exe'},
