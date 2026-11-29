@@ -8,6 +8,7 @@ import {
   type LedgerAccount,
 } from '../lib/oortAccount';
 import { href } from '../lib/router';
+import { DevicePairing } from './DevicePairing';
 
 type State =
   | { kind: 'loading' }
@@ -58,7 +59,11 @@ export function Account() {
       .catch(() => setPublished(false));
   }, [state]);
 
-  const callbackUrl = useMemo(() => oortConnectUrl('/account'), []);
+  const pairingId = useMemo(() => {
+    const id = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('pair');
+    return id && /^[a-f0-9]{64}$/.test(id) ? id : null;
+  }, []);
+  const callbackUrl = useMemo(() => oortConnectUrl(pairingId ? '/account?pair=' + pairingId : '/account'), [pairingId]);
 
   if (state.kind === 'loading') {
     return <section className="account-page" aria-busy="true"><p className="muted">Checking your Ledger account…</p></section>;
@@ -132,6 +137,8 @@ export function Account() {
       </header>
 
       {notice ? <p className={notice.includes('updated') ? 'account-success' : 'join-error'} role="status">{notice}</p> : null}
+
+      {pairingId ? <DevicePairing pairingId={pairingId} /> : null}
 
       <div className="account-status-line">
         <span className="account-status-dot" />
