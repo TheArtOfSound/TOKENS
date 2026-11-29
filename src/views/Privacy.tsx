@@ -3,9 +3,8 @@
  *
  * Every claim here was verified against the codebase before being written:
  *  - no analytics/tracking libraries exist in the frontend (grepped)
- *  - the account Worker stores only the allowlisted Oort/handle fields below
- *  - the only third-party request is api.github.com, and only when a profile
- *    carries an identity proof (src/lib/identity.ts)
+ *  - the account Worker stores allowlisted account, device and explicitly published snapshot fields
+ *  - GitHub requests verify identity proofs and list public software release assets
  *  - the collector's allowlist/secret-scan behavior is in docs/PRIVACY.md
  *
  * If any of that changes, this page must change in the same commit. An
@@ -21,11 +20,8 @@ export function Privacy() {
       <h1>Privacy</h1>
       <p className="lede">
         Ledger is local-first. There is no analytics on this site, and measurement happens entirely on your
-        machine. If you choose to connect Oort, Ledger stores only the account and handle fields described
-        below; it does not receive your provider logs, prompts, code, private key, or private usage ledger.
-        <strong> Publishing is a separate act you choose.</strong> If you join the directory, your snapshot is
-        hosted in your own repository and your entry is added to this project's public repository by a pull
-        request you open yourself — so the entry becomes public, permanently, in git history.
+        machine. If you connect Oort, Ledger stores account and handle fields described below; it does not receive your provider logs, prompts, code, private key, or private usage ledger.
+        <strong> Publishing is a separate act you choose.</strong> If managed publication is available and you choose it, Ledger stores the signed sanitized snapshot in Cloudflare D1 and lists it publicly. Legacy self-hosted snapshots remain separate, and their public registry entries may persist in git history.
       </p>
 
       <div className="legal-highlight">
@@ -41,6 +37,7 @@ export function Privacy() {
           a Cloudflare D1 database. It sets one HttpOnly, Secure, SameSite=Lax session cookie named
           <code> ledger_oort</code>. The cookie contains a signed account reference, not your Oort password.
         </p>
+        <p><strong>If you pair a device:</strong> Ledger stores its public signing key, key identifier, hashed credential, account association and approval/expiry timestamps. Pairing does not authorize publication. If you publish, the signed snapshot, digest, publication consent version and timestamps are retained until withdrawal or account deletion. Automatic public refresh requires a separate scope-bound grant.</p>
         <p className="muted">
           Static pages are hosted on GitHub Pages behind Cloudflare; the account API runs on Cloudflare Workers.
           Like any web infrastructure, those providers process connection data such as IP addresses in their
@@ -59,12 +56,10 @@ export function Privacy() {
           the member registry, the claim-authority reference).
         </li>
         <li>
-          <strong>Each member's own snapshot URL</strong> — members self-host their data, so viewing the
-          directory fetches from wherever they host it. Those hosts see your request.
+          <strong>Each member's own snapshot URL</strong> — legacy members self-host their data, while managed records are hosted by Ledger. Those hosts see your request.
         </li>
         <li>
-          <strong>api.github.com</strong> — only when a profile carries an identity proof. Your browser fetches
-          the member's public gist to verify the signature itself. Skipped entirely if no proof is present.
+          <strong>api.github.com</strong> — when a profile carries an identity proof or you open the download page. The browser fetches public proof data or public release metadata; no local usage records are sent to GitHub by these checks.
         </li>
         <li>
           <strong>Oort and the same-origin account API</strong> — only when you open or connect a Ledger account.
@@ -102,8 +97,7 @@ export function Privacy() {
       <h2>Deleting your data</h2>
       <p>
         You can delete the Oort-to-Ledger account link from the account page; that removes the Ledger account
-        record and its handle ownership. Public snapshots and the public registry are separate. Remove your
-        registry entry and stop hosting your snapshot to withdraw them. Existing git history and copies already
+        record, handle ownership, managed public snapshot, paired-device credentials and automatic-update grant. You can withdraw a managed snapshot without deleting your account. For legacy self-hosted records, remove the registry entry and stop hosting the snapshot. Existing git history and copies already
         cached or indexed elsewhere may remain outside our control.
       </p>
 
