@@ -143,6 +143,11 @@ async function configureProfile(rl: ReturnType<typeof createInterface>): Promise
 async function configureSources(rl: ReturnType<typeof createInterface>): Promise<void> {
   const loaded = loadConsent();
   const config = loaded.config;
+  const needsConsent = loaded.created || config.createdBy !== 'user';
+  if (needsConsent) {
+    for (const source of SOURCE_DISCLOSURES) config.sources[source.key] = false;
+    saveConsentOrThrow(config);
+  }
 
   // Detect only known directory presence, not log contents, before consent.
   // Other providers remain available through the detailed source settings.
@@ -159,15 +164,15 @@ async function configureSources(rl: ReturnType<typeof createInterface>): Promise
   console.log('Detected local folders: ' + (detected.map(s => s.name).join(', ') || 'none'));
   console.log('Collection extracts usage metadata and keyed hashes, not conversation content for publication.');
   console.log('Detailed source settings include all read paths, extracted fields and network behavior.');
-  const detailed = await yesNo(rl, 'Review individual source permissions?', detected.length === 0 && loaded.created);
+  const detailed = await yesNo(rl, 'Review individual source permissions?', false);
   if (detailed) {
     for (const source of SOURCE_DISCLOSURES) {
       if (source.key === 'imported') continue;
       console.log(`\n${source.name}\n  Reads: ${source.directories.join(', ')}\n  Extracts: ${source.extracts.join(', ')}\n  Discards: ${source.discards.join('; ')}\n  Network: ${source.networkAccess}`);
       const key = source.key as SourceKey;
-      config.sources[key] = await yesNo(rl, `Enable ${source.name}?`, !loaded.created && Boolean(config.sources[key]));
+      config.sources[key] = await yesNo(rl, `Enable ${source.name}?`, !needsConsent && Boolean(config.sources[key]));
     }
-  } else if (loaded.created) {
+  } else if (needsConsent) {
     for (const source of SOURCE_DISCLOSURES) {
       if (source.key !== 'imported') config.sources[source.key] = false;
     }
