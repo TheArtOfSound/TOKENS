@@ -13,7 +13,7 @@ const canonical=o=>'{'+Object.keys(o).sort().map(k=>JSON.stringify(k)+':'+JSON.s
 test('pair, recover, revoke and reject stale credentials with real SQLite statements',async()=>{
   const sql=new DatabaseSync(':memory:');
   sql.exec('CREATE TABLE ledger_accounts (oort_user_id TEXT PRIMARY KEY,handle TEXT NOT NULL UNIQUE); INSERT INTO ledger_accounts VALUES (\'a\',\'test-a\'),(\'b\',\'test-b\');');
-  for(const file of ['001-device-pairing.sql','002-hosted-publication.sql'])sql.exec(readFileSync(new URL('./migrations/'+file,import.meta.url),'utf8'));
+  for(const file of ['001-device-pairing.sql','002-hosted-publication.sql','003-public-sync.sql'])sql.exec(readFileSync(new URL('./migrations/'+file,import.meta.url),'utf8'));
   const DB={
     prepare(q){return {bind(...v){const s=sql.prepare(q);return {run:async()=>({meta:{changes:Number(s.run(...v).changes)}}),first:async()=>s.get(...v)||null,all:async()=>({results:s.all(...v)})};}};},
     async batch(stmts){sql.exec('BEGIN');try{const results=[];for(const s of stmts)results.push(await s.run());sql.exec('COMMIT');return results;}catch(e){sql.exec('ROLLBACK');throw e;}}
