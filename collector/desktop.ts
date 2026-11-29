@@ -95,7 +95,7 @@ function measure(data:any){
   child.once('error',()=>{job={state:'error',message:'Could not start the collector.'};});
   child.once('close',code=>{
     const s=read(snapshotFile);
-    job=code===0&&s&&verifySnapshot(s).valid?{state:'ready',message:'Signed activity record ready.'}:{state:'error',message:'Measurement did not finish. Check source permissions and try again. Existing records may still be present.'};
+    job=code===0&&s&&s.isSampleData===false&&verifySnapshot(s).valid?{state:'ready',message:'Signed activity record ready.'}:{state:'error',message:'Measurement did not finish. Check source permissions and try again. Existing records may still be present.'};
   });
 }
 async function startPair(){
@@ -158,6 +158,7 @@ const server=createServer(async(req,res)=>{
   mutation=true;
   try{
     const data=await body(req);
+    if(job.state==='running' && route!=='/api/quit')throw new Error('Wait for local measurement to finish.');
     if(route==='/api/measure'){measure(data);reply(res,200,{ok:true});}
     else if(route==='/api/pair/start'){reply(res,200,await startPair());}
     else if(route==='/api/pair/claim'){reply(res,200,await claimPair());}
@@ -174,6 +175,7 @@ server.listen(0,'127.0.0.1',()=>{
   const url=address+'/#'+token;
   console.log('Ledger is running locally. Open '+url);
   // URL consists only of generated loopback address and random hex.
+  if(process.env.LEDGER_DESKTOP_NO_OPEN==='1')return;
   const command=process.platform==='win32'?'rundll32.exe':process.platform==='darwin'?'open':'xdg-open';
   const args=process.platform==='win32'?['url.dll,FileProtocolHandler',url]:[url];
   const child=spawn(command,args,{stdio:'ignore',detached:true,windowsHide:true});
