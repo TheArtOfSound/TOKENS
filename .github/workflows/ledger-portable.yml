@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, windows-11-arm, macos-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -33,6 +33,18 @@ jobs:
       - run: node scripts/build-portable.mjs
       - run: node scripts/smoke-desktop.mjs
       - run: node scripts/smoke-collector-hosted.mjs
+      - if: matrix.os == 'ubuntu-latest'
+        run: npm install --no-save --package-lock=false playwright@1.56.1
+      - if: matrix.os == 'ubuntu-latest'
+        run: npx playwright install --with-deps chromium
+      - if: matrix.os == 'ubuntu-latest'
+        run: node scripts/smoke-desktop-browser.mjs
+      - if: matrix.os == 'ubuntu-latest' && always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ledger-browser-evidence
+          path: browser-evidence/
+          if-no-files-found: ignore
       - run: node scripts/archive-portable.mjs
       - uses: actions/upload-artifact@v4
         with:
@@ -60,13 +72,13 @@ jobs:
         run: |
           set -euo pipefail
           cd assets
-          for archive in ledger-win32-x64.zip ledger-darwin-arm64.tar.gz ledger-linux-x64.tar.gz; do
+          for archive in ledger-win32-x64.zip ledger-win32-arm64.zip ledger-darwin-arm64.tar.gz ledger-darwin-x64.tar.gz ledger-linux-x64.tar.gz ledger-linux-arm64.tar.gz; do
             test -s "$archive"
             sha256sum -c "$archive.sha256"
           done
-          tag=v0.2.0-portable.1
+          tag=v0.2.0-portable.2
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Immutable release already exists; bump beta tag for a subsequent release."
             exit 0
           fi
-          gh release create "$tag" ./* --target "$GITHUB_SHA" --prerelease --title "Ledger portable beta 1" --notes "Portable graphical collector for Windows x64, macOS Apple Silicon, and Linux x64. Extract the archive and follow START-HERE.txt. SHA-256 files accompany each archive. These are unsigned beta packages, not notarized installers. No Git or external Node installation needed. Publication is optional."
+          gh release create "$tag" ./* --target "$GITHUB_SHA" --prerelease --title "Ledger portable beta 2" --notes "Portable graphical collector for Windows, macOS and Linux on x64 and ARM64. Extract the archive and follow START-HERE.txt. SHA-256 files accompany each archive. These are unsigned beta packages, not notarized installers. No Git or external Node installation needed. Publication is optional."
