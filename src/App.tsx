@@ -541,6 +541,7 @@ function SiteHeader({ routeName }: { routeName: string }) {
           </a>
         ))}
         <div className="mobile-nav-actions">
+          <a href="https://imagineqira.com/workspace/" onClick={() => setMenuOpen(false)}>Return to Qira Workspace</a>
           <a className="account-link" href={href({ name: 'account' })} onClick={() => setMenuOpen(false)}>
             Your Ledger account
           </a>
@@ -638,6 +639,15 @@ export default function App() {
       <a className="skip-link" href="#top">Skip to main content</a>
       {route.name!=='home'&&<NetworkField />}
       <SiteHeader routeName={route.name} />
+      <nav className="qira-location-trail" aria-label="Page location" style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px', width: 'min(1120px, calc(100% - 28px))', margin: '12px auto 0', fontSize: '12px', lineHeight: 1.5 }}>
+        <a href="https://imagineqira.com/workspace/" style={{ color: '#086d66', textDecoration: 'underline', textUnderlineOffset: '3px' }}>Workspace</a>
+        <span aria-hidden="true">/</span>
+        {route.name === 'home' ? <span aria-current="page">Ledger</span> : <>
+          <a href={href({ name: 'home' })} style={{ color: '#086d66', textDecoration: 'underline', textUnderlineOffset: '3px' }}>Ledger</a>
+          <span aria-hidden="true">/</span>
+          <span aria-current="page">{{ directory: 'People', member: 'Profile', join: 'Get Ledger', account: 'Ledger account', verify: 'Verification', employer: 'For employers', compare: 'Compare profiles', claims: 'Evidence', privacy: 'Privacy', terms: 'Terms' }[route.name]}</span>
+        </>}
+      </nav>
 
       <main id="top" className={route.name==='home'?'customer-home':undefined}>
       {route.name === 'directory' && <Directory />}
